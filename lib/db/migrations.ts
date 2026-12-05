@@ -910,4 +910,42 @@ END IF; END $$
 ALTER TABLE goods_receipt_items ADD COLUMN IF NOT EXISTS seq BIGSERIAL
 `,
   },
+  {
+    id: "sales-32-licenses-customer-phone",
+    sql: `
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS customer_phone TEXT
+`,
+  },
+  {
+    id: "sales-33-licenses-customer-email",
+    sql: `
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS customer_email TEXT
+`,
+  },
+  {
+    id: "sales-34-charge-reminders",
+    sql: `
+CREATE TABLE IF NOT EXISTS charge_reminders (
+  id            TEXT        PRIMARY KEY,
+  charge_id     TEXT        NOT NULL REFERENCES license_charges (id),
+  stage         TEXT        NOT NULL CHECK (stage IN ('before_due', 'warning_week')),
+  channel       TEXT        NOT NULL CHECK (channel IN ('whatsapp', 'email')),
+  status        TEXT        NOT NULL CHECK (status IN ('sent', 'failed')),
+  attempt_count INTEGER     NOT NULL CHECK (attempt_count >= 1),
+  provider      TEXT        NOT NULL,
+  external_id   TEXT,
+  error_reason  TEXT,
+  sent_by       TEXT        NOT NULL,
+  sent_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (charge_id, stage)
+)
+`,
+  },
+  {
+    id: "sales-35-charge-reminders-idx",
+    sql: `
+CREATE INDEX IF NOT EXISTS charge_reminders_sent_at_idx
+  ON charge_reminders (sent_at)
+`,
+  },
 ];

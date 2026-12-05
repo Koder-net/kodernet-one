@@ -4,6 +4,7 @@ import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { NEW_LICENSE_TYPES, parseLicenseEdition } from '@/lib/keygen.ts'
 import { auditTargetForLicense, findLicenseByBody } from '@/lib/db/license-lookup.ts'
+import { normalizeWhatsAppNumber, validateEmailAddress } from '@/lib/comms/messaging.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
 export async function OPTIONS() {
@@ -14,7 +15,16 @@ export async function POST(req: NextRequest) {
   const actor = await getActor(req)
   if (!actor) return unauthorized()
 
-  let body: { id?: unknown; key?: unknown; customer_name?: string; notes?: string; type?: string; edition?: string }
+  let body: {
+    id?: unknown
+    key?: unknown
+    customer_name?: string
+    customer_phone?: string
+    customer_email?: string
+    notes?: string
+    type?: string
+    edition?: string
+  }
   try {
     body = await req.json()
   } catch {
@@ -44,6 +54,30 @@ export async function POST(req: NextRequest) {
   const notes = body.notes !== undefined ? body.notes || null : existing.notes
   const type = body.type ?? existing.type
 
+  let customer_phone = existing.customer_phone
+  if (body.customer_phone !== undefined) {
+    const raw = typeof body.customer_phone === 'string' ? body.customer_phone.trim() : ''
+    if (!raw) {
+      customer_phone = null
+    } else {
+      const checked = normalizeWhatsAppNumber(raw)
+      if (!checked.ok) return fail(checked.reason)
+      customer_phone = raw
+    }
+  }
+
+  let customer_email = existing.customer_email
+  if (body.customer_email !== undefined) {
+    const raw = typeof body.customer_email === 'string' ? body.customer_email.trim() : ''
+    if (!raw) {
+      customer_email = null
+    } else {
+      const checked = validateEmailAddress(raw)
+      if (!checked.ok) return fail(checked.reason)
+      customer_email = checked.value
+    }
+  }
+
   // Switching an activated key to lifetime clears its expiry; switching away
   // from lifetime without a new expiry would strand it, so recompute a window.
   let expires_at = existing.expires_at
@@ -57,8 +91,8 @@ export async function POST(req: NextRequest) {
 
   await sql`
     UPDATE licenses
-    SET customer_name = ${customer_name}, notes = ${notes},
-        type = ${type}, edition = ${edition}, expires_at = ${expires_at}
+    SET customer_name = ${customer_name}, customer_phone = ${customer_phone}, customer_email = ${customer_email},
+        notes = ${notes}, type = ${type}, edition = ${edition}, expires_at = ${expires_at}
     WHERE id = ${existing.id}
   `
 

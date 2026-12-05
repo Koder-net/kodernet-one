@@ -22,6 +22,8 @@ export async function GET(req: NextRequest) {
     expires_at: string | null
     is_active: boolean
     customer_name: string | null
+    customer_phone: string | null
+    customer_email: string | null
     notes: string | null
     created_at: string
     installments_paid: number
@@ -31,7 +33,7 @@ export async function GET(req: NextRequest) {
   }>`
     SELECT l.id, l.key, l.key_preview, l.machine_id, l.type, l.edition,
            l.activated_at, l.expires_at, l.is_active,
-           l.customer_name, l.notes, l.created_at, l.installments_paid,
+           l.customer_name, l.customer_phone, l.customer_email, l.notes, l.created_at, l.installments_paid,
            i.hostname, i.nickname, i.last_seen_at
     FROM licenses l
     LEFT JOIN installations i ON i.machine_id = l.machine_id

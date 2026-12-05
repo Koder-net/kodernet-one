@@ -131,3 +131,25 @@ CREATE TABLE IF NOT EXISTS quotation_sends (
 
 CREATE INDEX IF NOT EXISTS quotation_sends_quotation_idx
   ON quotation_sends (quotation_id, created_at);
+
+-- Customer contact fields on licenses and deduplicated charge reminders (S3; D13).
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS customer_phone TEXT;
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS customer_email TEXT;
+
+CREATE TABLE IF NOT EXISTS charge_reminders (
+  id            TEXT        PRIMARY KEY,
+  charge_id     TEXT        NOT NULL REFERENCES license_charges (id),
+  stage         TEXT        NOT NULL CHECK (stage IN ('before_due', 'warning_week')),
+  channel       TEXT        NOT NULL CHECK (channel IN ('whatsapp', 'email')),
+  status        TEXT        NOT NULL CHECK (status IN ('sent', 'failed')),
+  attempt_count INTEGER     NOT NULL CHECK (attempt_count >= 1),
+  provider      TEXT        NOT NULL,
+  external_id   TEXT,
+  error_reason  TEXT,
+  sent_by       TEXT        NOT NULL,
+  sent_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (charge_id, stage)
+);
+
+CREATE INDEX IF NOT EXISTS charge_reminders_sent_at_idx
+  ON charge_reminders (sent_at);

@@ -14,6 +14,8 @@ export type LicenseRecord = {
   expires_at: string | null;
   is_active: boolean;
   customer_name: string | null;
+  customer_phone: string | null;
+  customer_email: string | null;
   notes: string | null;
   created_at: string;
   installments_paid: number;

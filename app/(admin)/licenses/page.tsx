@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import Link from 'next/link'
 import { usePolling } from '@/components/hooks'
-import { Copy, CreditCard, KeyRound, Plus } from 'lucide-react'
+import { Bell, Copy, CreditCard, KeyRound, Plus } from 'lucide-react'
 import {
   Card,
   Badge,
@@ -53,6 +53,8 @@ interface License {
   expires_at: string | null
   is_active: boolean
   customer_name: string | null
+  customer_phone: string | null
+  customer_email: string | null
   notes: string | null
   created_at: string
   installments_paid: number
@@ -448,6 +450,221 @@ function LicenseChargesModal({
   )
 }
 
+function ChargeRemindersModal({
+  onClose,
+  say,
+}: {
+  onClose: () => void
+  say: (msg: string) => void
+}) {
+  const [beforeDueDays, setBeforeDueDays] = useState('3')
+  const parsedDays = Number.parseInt(beforeDueDays, 10)
+  const validDays = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 14 ? parsedDays : 3
+
+  const { data, loading, reload } = usePolling<{
+    candidates: {
+      chargeId: string
+      licenseId: number
+      keyPreview: string
+      customerName: string | null
+      hasPhone: boolean
+      hasEmail: boolean
+      chargeKind: string
+      instalmentNo: number | null
+      amount: string
+      dueAt: string
+      stage: 'before_due' | 'warning_week'
+      existingStatus: 'sent' | 'failed' | null
+    }[]
+    logs: {
+      id: string
+      keyPreview: string
+      customerName: string | null
+      amount: string
+      stage: 'before_due' | 'warning_week'
+      channel: 'whatsapp' | 'email'
+      status: 'sent' | 'failed'
+      attemptCount: number
+      provider: string
+      errorReason: string | null
+      sentAt: string
+    }[]
+  }>(`/api/admin/reminders?beforeDueDays=${validDays}`)
+
+  const [mode, setMode] = useState<'manual' | 'api'>('manual')
+  const [retryFailed, setRetryFailed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [shareUrls, setShareUrls] = useState<{ key: string; url: string; channel: string }[]>([])
+
+  const candidates = data?.candidates ?? []
+  const logs = data?.logs ?? []
+
+  async function runNow() {
+    setBusy(true)
+    setShareUrls([])
+    try {
+      const res = await adminFetch<{
+        sent: number
+        failed: number
+        skippedExisting: number
+        missingContact: number
+        outcomes: { chargeId: string; stage: string; channel?: string; shareUrl?: string }[]
+      }>('/api/admin/reminders', {
+        method: 'POST',
+        body: JSON.stringify({ beforeDueDays: validDays, mode, retryFailed }),
+      })
+      const links = res.outcomes
+        .filter((o) => typeof o.shareUrl === 'string' && o.shareUrl.length > 0)
+        .map((o) => ({ key: `${o.chargeId}:${o.stage}`, channel: o.channel ?? 'whatsapp', url: o.shareUrl! }))
+      setShareUrls(links)
+      say(
+        `Reminders complete: ${res.sent} sent, ${res.skippedExisting} already sent, ${res.failed} failed, ${res.missingContact} no contact`
+      )
+      reload()
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'Failed to run reminders')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Charge reminders (S3; D13)" width="max-w-3xl">
+      <div className="space-y-4 text-sm">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Before-due window (days)">
+            <Input type="number" min={1} max={14} value={beforeDueDays} onChange={setBeforeDueDays} />
+          </Field>
+          <Field label="Delivery method">
+            <Select value={mode} onChange={(v) => setMode(v as 'manual' | 'api')}>
+              <option value="manual">Prepare WhatsApp / Email links & log</option>
+              <option value="api">Automated gateway API (retry up to 3x)</option>
+            </Select>
+          </Field>
+          <Field label="Failed attempts">
+            <Select value={retryFailed ? 'retry' : 'skip'} onChange={(v) => setRetryFailed(v === 'retry')}>
+              <option value="skip">Skip failed</option>
+              <option value="retry">Retry failed rows</option>
+            </Select>
+          </Field>
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            One reminder per charge per stage (`before_due` and 7-day `warning_week`). Already-sent rows are never
+            duplicated.
+          </p>
+          <Button icon={Bell} onClick={() => void runNow()} disabled={busy || loading}>
+            {busy ? 'Running…' : 'Run reminders'}
+          </Button>
+        </div>
+
+        {shareUrls.length > 0 && (
+          <div className="space-y-1.5 rounded-2xl bg-good/10 p-3 text-xs text-good ring-1 ring-inset ring-good/25">
+            <p className="font-semibold">Prepared reminder links ({shareUrls.length}):</p>
+            <div className="flex flex-wrap gap-3">
+              {shareUrls.map((l) => (
+                <a key={l.key} href={l.url} target="_blank" rel="noopener noreferrer" className="underline font-medium">
+                  Open {l.channel}
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div>
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Eligible charges ({candidates.length})
+          </p>
+          {loading && !data ? (
+            <RowsLoading rows={3} />
+          ) : candidates.length === 0 ? (
+            <p className="rounded-xl bg-surface p-3 text-xs text-muted-foreground">
+              No charges are currently within the before-due window or warning week.
+            </p>
+          ) : (
+            <div className="max-h-48 overflow-y-auto rounded-2xl border border-border">
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Customer / Key</th>
+                    <th className={tableCls.th}>Stage</th>
+                    <th className={tableCls.th}>Due</th>
+                    <th className={`${tableCls.th} text-right`}>Amount</th>
+                    <th className={tableCls.th}>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {candidates.map((c) => (
+                    <tr key={`${c.chargeId}:${c.stage}`} className="border-t border-border text-xs">
+                      <td className="px-3 py-2">
+                        <p className="font-medium text-foreground">{c.customerName || 'Unnamed'}</p>
+                        <p className="text-[11px] font-mono text-muted-foreground">{c.keyPreview}</p>
+                      </td>
+                      <td className="px-3 py-2 capitalize">{c.stage.replace('_', ' ')}</td>
+                      <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">{fmtDate(c.dueAt)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(c.amount)}</td>
+                      <td className="px-3 py-2">
+                        {!c.hasPhone && !c.hasEmail ? (
+                          <Badge className="bg-warn/15 text-warn">No contact</Badge>
+                        ) : c.existingStatus === 'sent' ? (
+                          <Badge className="bg-good/15 text-good">Sent</Badge>
+                        ) : c.existingStatus === 'failed' ? (
+                          <Badge className="bg-bad/15 text-bad">Failed</Badge>
+                        ) : (
+                          <Badge className="bg-accent/15 text-accent">Pending</Badge>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Recent reminder log ({logs.length})
+          </p>
+          {logs.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No reminders logged yet.</p>
+          ) : (
+            <div className="max-h-44 overflow-y-auto rounded-2xl border border-border">
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Key</th>
+                    <th className={tableCls.th}>Stage</th>
+                    <th className={tableCls.th}>Channel</th>
+                    <th className={tableCls.th}>Status</th>
+                    <th className={tableCls.th}>Sent</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {logs.map((l) => (
+                    <tr key={l.id} className="border-t border-border text-xs">
+                      <td className="px-3 py-2 font-mono text-foreground">{l.keyPreview}</td>
+                      <td className="px-3 py-2 capitalize">{l.stage.replace('_', ' ')}</td>
+                      <td className="px-3 py-2 capitalize text-muted-foreground">{l.channel}</td>
+                      <td className="px-3 py-2">
+                        <Badge className={l.status === 'sent' ? 'bg-good/15 text-good' : 'bg-bad/15 text-bad'}>
+                          {l.status} ({l.attemptCount})
+                        </Badge>
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">{fmtColombo(l.sentAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 function statusBadge(l: License) {
   if (!l.is_active) return <Badge className="text-bad bg-bad/12 ring-1 ring-bad/25">Deactivated</Badge>
   if (isExpired(l.expires_at)) return <Badge className="text-alert bg-alert/12 ring-1 ring-alert/25">Expired</Badge>
@@ -465,6 +682,7 @@ export default function LicensesPage() {
   const [busy, setBusy] = useState(false)
   const [toast, say] = useToast()
   const [chargesFor, setChargesFor] = useState<License | null>(null)
+  const [remindersOpen, setRemindersOpen] = useState(false)
 
   // Generate form
   const [genOpen, setGenOpen] = useState(false)
@@ -478,6 +696,8 @@ export default function LicensesPage() {
   // Edit form
   const [editing, setEditing] = useState<License | null>(null)
   const [editCustomer, setEditCustomer] = useState('')
+  const [editPhone, setEditPhone] = useState('')
+  const [editEmail, setEditEmail] = useState('')
   const [editNotes, setEditNotes] = useState('')
   const [editType, setEditType] = useState('lifetime')
   const [editEdition, setEditEdition] = useState('pro_offline')
@@ -564,6 +784,8 @@ export default function LicensesPage() {
   const openEdit = (l: License) => {
     setEditing(l)
     setEditCustomer(l.customer_name ?? '')
+    setEditPhone(l.customer_phone ?? '')
+    setEditEmail(l.customer_email ?? '')
     setEditNotes(l.notes ?? '')
     setEditType(l.type)
     setEditEdition(l.edition ?? 'pro_offline')
@@ -617,15 +839,20 @@ export default function LicensesPage() {
   return (
     <Page>
       <PageHeader title="Licenses" sub={`${filtered.length} of ${licenses.length} keys`}>
-        <Button
-          icon={Plus}
-          onClick={() => {
-            setGenOpen(true)
-            setGenResult([])
-          }}
-        >
-          Generate keys
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" icon={Bell} onClick={() => setRemindersOpen(true)}>
+            Reminders
+          </Button>
+          <Button
+            icon={Plus}
+            onClick={() => {
+              setGenOpen(true)
+              setGenResult([])
+            }}
+          >
+            Generate keys
+          </Button>
+        </div>
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -804,6 +1031,14 @@ export default function LicensesPage() {
           <Field label="Customer name">
             <Input value={editCustomer} onChange={setEditCustomer} />
           </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="WhatsApp / phone">
+              <Input value={editPhone} onChange={setEditPhone} placeholder="+94 77 123 4567" />
+            </Field>
+            <Field label="Email">
+              <Input value={editEmail} onChange={setEditEmail} placeholder="shop@example.com" />
+            </Field>
+          </div>
           <Field label="Notes">
             <Input value={editNotes} onChange={setEditNotes} />
           </Field>
@@ -843,6 +1078,8 @@ export default function LicensesPage() {
                 await call('/api/keys/update', {
                   id: editing!.id,
                   customer_name: editCustomer,
+                  customer_phone: editPhone,
+                  customer_email: editEmail,
                   notes: editNotes,
                   type: editType,
                   edition: editEdition,
@@ -868,6 +1105,10 @@ export default function LicensesPage() {
           }}
           say={say}
         />
+      )}
+
+      {remindersOpen && (
+        <ChargeRemindersModal onClose={() => setRemindersOpen(false)} say={say} />
       )}
 
       <Toast toast={toast} />
