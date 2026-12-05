@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
+import { auditTargetForLicense, findLicenseByBody } from '@/lib/db/license-lookup.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
 const PLAN_TOTAL: Record<string, number> = { '6month': 6, '1year': 12 }
@@ -14,20 +15,17 @@ export async function POST(req: NextRequest) {
   const actor = await getActor(req)
   if (!actor) return unauthorized()
 
-  let key: string
+  let body: { id?: unknown; key?: unknown }
   try {
-    ;({ key } = await req.json())
+    body = await req.json()
   } catch {
     return fail('Invalid request body')
   }
 
-  if (!key) return fail('key is required')
-
-  const rows = await sql`SELECT * FROM licenses WHERE key = ${key} LIMIT 1`
-
-  if (rows.length === 0) return fail('License not found', 404)
-
-  const license = rows[0]
+  const found = await findLicenseByBody(body)
+  if (!found.ok) return fail(found.reason)
+  const license = found.license
+  if (!license) return fail('License not found', 404)
 
   if (!license.is_active) return fail('License is deactivated', 403)
   if (!license.machine_id) return fail('License has not been activated yet')
@@ -36,19 +34,20 @@ export async function POST(req: NextRequest) {
   if (!total) return fail('This license type does not use installments')
 
   const newPaid = (license.installments_paid ?? 0) + 1
+  const target = auditTargetForLicense(license)
 
   // All installments complete — upgrade to lifetime
   if (newPaid >= total) {
     await sql`
       UPDATE licenses
       SET type = 'lifetime', expires_at = NULL, installments_paid = ${newPaid}
-      WHERE key = ${key}
+      WHERE id = ${license.id}
     `
     await logAdminAction(
       actor.id,
       'license_payment',
-      key,
-      { installment: newPaid, total, completed: true },
+      target,
+      { license_id: license.id, installment: newPaid, total, completed: true },
       clientIp(req.headers)
     )
     return ok({
@@ -71,14 +70,14 @@ export async function POST(req: NextRequest) {
   await sql`
     UPDATE licenses
     SET expires_at = ${new_expires_at}, installments_paid = ${newPaid}
-    WHERE key = ${key}
+    WHERE id = ${license.id}
   `
 
   await logAdminAction(
     actor.id,
     'license_payment',
-    key,
-    { installment: newPaid, total, completed: false },
+    target,
+    { license_id: license.id, installment: newPaid, total, completed: false },
     clientIp(req.headers)
   )
 

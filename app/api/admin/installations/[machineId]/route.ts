@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { isAuthorized, getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
+import { displayKeyForLicense } from '@/lib/db/license-lookup.ts'
 import { normalizeDbMoney, normalizeDbMoneyOrNull } from '@/lib/format.ts'
 import { clientIp } from '@/lib/http.ts'
 
@@ -16,7 +17,11 @@ export async function GET(req: NextRequest, ctx: Ctx) {
 
   // Non-money telemetry columns stay ::float; money columns (revenue_*) stay
   // NUMERIC strings and are normalized via fromDbNumeric / toDbNumeric (5.1).
-  const [installation] = await sql`
+  const [rawInstallation] = await sql<{
+    license_key: string | null
+    license_key_preview: string | null
+    [key: string]: unknown
+  }>`
     SELECT
       i.id, i.machine_id, i.hostname, i.nickname, i.cpu_model, i.platform,
       i.os_version, i.arch, i.app_version, i.ip_address, i.country, i.city,
@@ -24,21 +29,33 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       i.is_locked, i.lock_reason,
       i.total_ram_gb::float AS total_ram_gb,
       (i.last_seen_at > NOW() - INTERVAL '10 minutes') AS is_online,
-      l.type       AS license_type,
-      l.is_active  AS license_active,
-      l.expires_at AS license_expires_at,
+      l.key_preview AS license_key_preview,
+      l.type        AS license_type,
+      l.edition     AS license_edition,
+      l.is_active   AS license_active,
+      l.expires_at  AS license_expires_at,
       l.activated_at AS license_activated_at,
       l.customer_name,
       l.notes      AS license_notes,
       l.installments_paid
     FROM installations i
-    LEFT JOIN licenses l ON l.key = i.license_key
+    LEFT JOIN licenses l
+      ON (i.license_key_hash IS NOT NULL AND l.key_hash = i.license_key_hash)
+      OR l.key = i.license_key
     WHERE i.machine_id = ${machineId}
     LIMIT 1
   `
 
-  if (!installation) {
+  if (!rawInstallation) {
     return NextResponse.json({ error: 'Installation not found' }, { status: 404 })
+  }
+
+  const { license_key_preview, ...restInst } = rawInstallation
+  const installation = {
+    ...restInst,
+    license_key: restInst.license_key
+      ? displayKeyForLicense({ key: restInst.license_key, key_preview: license_key_preview })
+      : null,
   }
 
   const [statsRow] = await sql<{

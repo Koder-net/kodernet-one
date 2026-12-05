@@ -55,6 +55,8 @@ import {
   fmtBytes,
   fmtUptime,
   isExpired,
+  EDITION_LABEL,
+  EDITION_STYLE,
   TYPE_LABEL,
   TYPE_STYLE,
   LEVEL_STYLE,
@@ -81,6 +83,7 @@ interface Installation {
   lock_reason: string | null
   license_key: string | null
   license_type: string | null
+  license_edition: string | null
   license_active: boolean | null
   license_expires_at: string | null
   license_activated_at: string | null
@@ -376,6 +379,16 @@ function InstallationDetail({ params }: PageProps) {
                   <dl className="text-sm space-y-2">
                     <Row label="Key" value={inst.license_key} mono />
                     <Row label="Customer" value={inst.customer_name} />
+                    {inst.license_edition && (
+                      <Row
+                        label="Edition"
+                        value={
+                          <Badge className={EDITION_STYLE[inst.license_edition] ?? ''}>
+                            {EDITION_LABEL[inst.license_edition] ?? inst.license_edition}
+                          </Badge>
+                        }
+                      />
+                    )}
                     <Row
                       label="Type"
                       value={

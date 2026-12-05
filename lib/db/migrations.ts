@@ -623,4 +623,61 @@ CREATE INDEX IF NOT EXISTS license_charges_license_idx
   ON license_charges (license_id, due_at)
 `,
   },
+  {
+    id: "fleet-24-licenses-key-hash",
+    sql: `
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS key_hash TEXT
+`,
+  },
+  {
+    id: "fleet-25-licenses-key-hash-idx",
+    sql: `
+DO $$ BEGIN IF EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema = current_schema() AND table_name = 'licenses' AND column_name = 'key_hash'
+) THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS licenses_key_hash_idx ON licenses (key_hash);
+END IF; END $$
+`,
+  },
+  {
+    id: "fleet-26-licenses-key-preview",
+    sql: `
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS key_preview VARCHAR(50)
+`,
+  },
+  {
+    id: "fleet-27-licenses-edition",
+    sql: `
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS edition VARCHAR(20) NOT NULL DEFAULT 'pro_offline'
+`,
+  },
+  {
+    id: "fleet-28-installations-license-key-hash",
+    sql: `
+ALTER TABLE installations ADD COLUMN IF NOT EXISTS license_key_hash TEXT
+`,
+  },
+  {
+    id: "fleet-29-backfill-license-hashes",
+    sql: `
+DO $$ BEGIN IF EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema = current_schema() AND table_name = 'licenses' AND column_name = 'key_hash'
+) THEN
+  UPDATE licenses
+  SET key_hash = encode(sha256(convert_to(upper(trim(key)), 'UTF8')), 'hex'),
+      key_preview = CASE
+        WHEN position('-' in trim(key)) > 0 THEN split_part(upper(trim(key)), '-', 1) || '-****-****-****-' || right(upper(trim(key)), 4)
+        ELSE '****-' || right(upper(trim(key)), 4)
+      END,
+      key = 'sha256:' || substr(encode(sha256(convert_to(upper(trim(key)), 'UTF8')), 'hex'), 1, 32)
+  WHERE key_hash IS NULL AND key NOT LIKE 'sha256:%';
+  UPDATE installations
+  SET license_key_hash = encode(sha256(convert_to(upper(trim(license_key)), 'UTF8')), 'hex'),
+      license_key = 'sha256:' || substr(encode(sha256(convert_to(upper(trim(license_key)), 'UTF8')), 'hex'), 1, 32)
+  WHERE license_key IS NOT NULL AND license_key_hash IS NULL AND license_key NOT LIKE 'sha256:%';
+END IF; END $$
+`,
+  },
 ];

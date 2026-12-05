@@ -2,33 +2,43 @@ import { NextRequest } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
+import { NEW_LICENSE_TYPES, parseLicenseEdition } from '@/lib/keygen.ts'
+import { auditTargetForLicense, findLicenseByBody } from '@/lib/db/license-lookup.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
 export async function OPTIONS() {
   return preflight()
 }
 
-const VALID_TYPES = ['lifetime', '1year', '6month']
-
 export async function POST(req: NextRequest) {
   const actor = await getActor(req)
   if (!actor) return unauthorized()
 
-  let body: { key?: string; customer_name?: string; notes?: string; type?: string }
+  let body: { id?: unknown; key?: unknown; customer_name?: string; notes?: string; type?: string; edition?: string }
   try {
     body = await req.json()
   } catch {
     return fail('Invalid request body')
   }
 
-  const { key } = body
-  if (!key) return fail('key is required')
-  if (body.type && !VALID_TYPES.includes(body.type)) {
-    return fail(`type must be one of: ${VALID_TYPES.join(', ')}`)
+  const found = await findLicenseByBody(body)
+  if (!found.ok) return fail(found.reason)
+  const existing = found.license
+  if (!existing) return fail('License not found', 404)
+
+  if (body.type !== undefined) {
+    const allowed = existing.type === '6month' ? ['lifetime', '1year', '6month'] : [...NEW_LICENSE_TYPES]
+    if (!allowed.includes(body.type)) {
+      return fail(`type must be one of: ${allowed.join(', ')}`)
+    }
   }
 
-  const [existing] = await sql`SELECT * FROM licenses WHERE key = ${key} LIMIT 1`
-  if (!existing) return fail('License not found', 404)
+  let edition = existing.edition ?? 'pro_offline'
+  if (body.edition !== undefined) {
+    const parsedEdition = parseLicenseEdition(body.edition)
+    if (!parsedEdition) return fail('edition must be basic, pro_offline, pro_online, or pro_max')
+    edition = parsedEdition
+  }
 
   const customer_name = body.customer_name !== undefined ? body.customer_name || null : existing.customer_name
   const notes = body.notes !== undefined ? body.notes || null : existing.notes
@@ -41,17 +51,23 @@ export async function POST(req: NextRequest) {
     if (type === 'lifetime') {
       expires_at = null
     } else if (existing.activated_at) {
-      expires_at = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+      expires_at = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
     }
   }
 
   await sql`
     UPDATE licenses
     SET customer_name = ${customer_name}, notes = ${notes},
-        type = ${type}, expires_at = ${expires_at}
-    WHERE key = ${key}
+        type = ${type}, edition = ${edition}, expires_at = ${expires_at}
+    WHERE id = ${existing.id}
   `
 
-  await logAdminAction(actor.id, 'license_update', key, { customer_name, type }, clientIp(req.headers))
+  await logAdminAction(
+    actor.id,
+    'license_update',
+    auditTargetForLicense(existing),
+    { license_id: existing.id, customer_name, type, edition },
+    clientIp(req.headers)
+  )
   return ok({ success: true })
 }

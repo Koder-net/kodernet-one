@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
+import { hashLicenseKey, normalizeLicenseKey, storedKeyRef } from '@/lib/keygen.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -31,7 +32,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'key and machine_id are required' }, { status: 400, headers: CORS })
   }
 
-  const rows = await sql`SELECT * FROM licenses WHERE key = ${key} LIMIT 1`
+  const normalized = normalizeLicenseKey(key)
+  const keyHash = hashLicenseKey(normalized)
+
+  const rows = await sql`
+    SELECT * FROM licenses
+    WHERE key_hash = ${keyHash} OR key = ${normalized}
+    LIMIT 1
+  `
 
   if (rows.length === 0) {
     return NextResponse.json({ error: 'Invalid license key' }, { status: 404, headers: CORS })
@@ -57,7 +65,7 @@ export async function POST(req: NextRequest) {
   // fingerprint — rebind to the new stable ID instead of treating this as a
   // different computer.
   if (legacy_machine_id && license.machine_id === legacy_machine_id) {
-    await sql`UPDATE licenses SET machine_id = ${machine_id} WHERE key = ${key} AND machine_id = ${legacy_machine_id}`
+    await sql`UPDATE licenses SET machine_id = ${machine_id} WHERE key = ${license.key} AND machine_id = ${legacy_machine_id}`
     return NextResponse.json({
       success: true,
       message: 'Already activated on this machine',
@@ -82,12 +90,17 @@ export async function POST(req: NextRequest) {
     UPDATE licenses
     SET machine_id = ${machine_id}, activated_at = NOW(),
         expires_at = ${expires_at}, installments_paid = ${installments_paid}
-    WHERE key = ${key}
+    WHERE key = ${license.key}
   `
 
-  // Link this machine's installation record to the license
+  const storedRef = storedKeyRef(keyHash)
+  const resolvedHash = (license.key_hash as string | null) ?? keyHash
+
+  // Link this machine's installation record to the license without persisting plaintext keys.
   await sql`
-    UPDATE installations SET license_key = ${key} WHERE machine_id = ${machine_id}
+    UPDATE installations
+    SET license_key = ${storedRef}, license_key_hash = ${resolvedHash}
+    WHERE machine_id = ${machine_id}
   `
 
   return NextResponse.json({

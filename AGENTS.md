@@ -168,15 +168,15 @@ Status meanings:
 | D4 | One-time payment is preferred. A "1 year" plan is paid in 12 monthly instalments within the year. It is not a subscription. | decided | Owner, 2026-12-05 |
 | D5 | An unpaid charge gets one week after its due date to be paid. Warnings show during that week. The device locks at the end of it. | decided | Owner, 2026-12-05 |
 | D6 | The yearly fee is due on a fixed date from activation. | decided | Owner, chat 2026-12-05 |
-| D7 | Do the 6-month and 1-year plan types still exist? | open | Plan §10 #4 |
+| D7 | Retire `6month` for new sales (no instalment sales happened yet). Keep `lifetime` (one-time) and `1year` (12 monthly instalments, D4); `6month` stays readable only for any legacy keys. | decided | Owner, chat 2026-12-05 |
 | D8 | Selling prices are edited in the Google Sheet, and Kodernet One imports them. | decided | Owner, chat 2026-12-05 (answer to plan §10 #5, option A) |
 | D9 | Selling prices are typed by hand. `applyMarkup` exists but is not applied automatically. | proposed | Plan §10 #6 |
-| D10 | Hardware costing: weighted average or FIFO? | open | Plan §10 #7 |
-| D11 | Revenue recognition: at sale, or as each payment arrives? | open | Plan §4.4 |
-| D12 | VAT or SSCL registration, and the tax treatment of quotes and invoices. | open | Plan §10 #17 |
-| D13 | Channel for quotes, invoices and reminders: WhatsApp, email, or both. | open | Plan §7.2 |
-| D14 | What stays usable on a locked device. Proposed minimum: exporting data is always allowed. | open | Plan §10 #11 |
-| D15 | Offline unlock code, for customers who cannot reach the server after paying. | open | Plan §10 #10 |
+| D10 | Hardware costing: FIFO (per goods receipt batch). | decided | Owner, chat 2026-12-05 |
+| D11 | Revenue recognition: cash-collected basis (as each payment arrives) for Profit (FN3); invoiced totals stay tracked separately as receivables. | decided | Owner, chat 2026-12-05 |
+| D12 | Kodernet is currently unregistered for VAT and SSCL (0% default, no tax shown on quotes or invoices). Quote calculation (QT1) still accepts `taxRate` as a parameter. | decided | Owner, chat 2026-12-05 |
+| D13 | Channel for quotes, invoices and reminders: both WhatsApp and email supported, with WhatsApp as primary and email secondary when an address exists. | decided | Owner, chat 2026-12-05 |
+| D14 | What stays usable on a locked device: block operations (sales, edits, inventory/PO changes, bill printing), while allowing read-only data export / complete backup plus activation, offline unlock, and recheck. | decided | Owner, chat 2026-12-05 |
+| D15 | Offline unlock code: short-lived Ed25519-signed unlock token/code issued by Kodernet One (reusing L4 keypair), bound to `machine_id` and expiry/unlock state. | decided | Owner, chat 2026-12-05 |
 | D16 | Kodernet One repository: `Koder-net/kodernet-one`, the fresh Next.js app the owner named for continued implementation. | decided | Owner, chat 2026-12-05 |
 | D17 | The mobile POS does not need a licence. It stays as it is. | decided | Owner, 2026-12-05 |
 | D18 | The Kodernet POS desktop app is not changed for now. Its fixes come later. | decided | Owner, 2026-12-05 |
@@ -184,13 +184,13 @@ Status meanings:
 | D20 | The owner builds and runs Kodernet One on their own computer now. Hosting comes later. | decided | Owner, 2026-12-05 |
 | D21 | Database provider: Aiven for PostgreSQL. The owner has an Aiven development database. | decided | Owner, chat 2026-12-05 |
 | D22 | Staff roles: `owner`, `admin`, `staff`. | proposed | Plan §6 (People) |
-| D23 | Who uses Kodernet One: staff only, or resellers and partners too? | open | Plan §10 #16 |
-| D24 | How the existing licence types (`lifetime`, `1year`, `6month`) map to editions when licences migrate. | open | Plan §8 (Migration) |
+| D23 | Kodernet One users: Kodernet staff only (`owner`, `admin`, `staff`; D22); no reseller or partner portal. | decided | Owner, chat 2026-12-05 |
+| D24 | Existing licence migration mapping: store `edition` (`basic`, `pro_offline`, `pro_online`, `pro_max`) separately from payment plan (`lifetime`, `1year`, `6month`). Default legacy keys to `pro_offline` unless tagged otherwise. | decided | Owner, chat 2026-12-05 |
 | D25 | Kodernet One invoice numbers: a prefix, the year, and a sequence, issued only by Kodernet One. | proposed | Plan §10 #15 |
-| D26 | Whether shops host their own websites, or Kodernet hosts them. | open | Plan §10 #18 |
-| D27 | Which other mobile app shares the Google Cloud project (the mobile README mentions two). | open | Plan §10 #12 |
-| D28 | Keep the Android package ID `com.zors.pos.zors_pos_mobile`? Changing it breaks the Google sign-in setup. | open | Plan §10 #13 |
-| D29 | Who holds the Ed25519 signing key for licence tokens, and where it is stored. | open | Plan §10 #14 |
+| D26 | Shop storefronts: Kodernet hosts standard Pro Max sites on its Dokploy/VPS under the Rs. 12,500/yr fee (shop pays/owns domain); self-hosted `ecom_url` stays supported. Website hosting stays out of scope of Kodernet One. | decided | Owner, chat 2026-12-05 |
+| D27 | Mobile app: only `D:\KODERNET\pos-mobile-offline-1` exists; there is no second mobile app sharing the Google Cloud project. | decided | Owner, chat 2026-12-05 |
+| D28 | Keep the Android package ID `com.zors.pos.zors_pos_mobile` (and iOS `com.zors.pos.zorsPosMobile`) for Google OAuth and Drive backup continuity. | decided | Owner, chat 2026-12-05 |
+| D29 | Ed25519 signing key custody: owner holds the master keypair; private key lives only in `LICENSE_SIGNING_PRIVATE_KEY` (`.env.local` / host secret, never in DB, git, or POS); public verification key + `kid` go in POS builds. | decided | Owner, chat 2026-12-05 |
 | D30 | Database access is raw SQL to PostgreSQL (Aiven), through the `pg` (node-postgres) driver. Driver approved (Q7, 2026-12-05). | decided | Owner, chat 2026-12-05 |
 
 ## 5. Engineering rules
@@ -423,28 +423,28 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | ID | Task | Needs | Blocked by | Done when |
 |---|---|---|---|---|
 | L1 | Contract tests for the six POS endpoints, using golden request and response fixtures captured from pos-license-server. | F6, F19 | — | The same inputs give the same status codes and field names. Fixtures live in `tests/contract/`. |
-| L2 | Licence keys stored as hashes. New keys use a new prefix. Existing `BAKE-` keys still validate. | F6, F19 | D24 | The plain key is shown once. Only the hash is stored. Old and new keys both validate. Tests cover both. |
+| L2 | Licence keys stored as hashes. New keys use a new prefix. Existing `BAKE-` keys still validate. | F6, F19 | — | The plain key is shown once. Only the hash is stored. Old and new keys both validate. Tests cover both. |
 | L3 | Payment schedule (pure): warning start, lock time, and state at a given time. | — | — | `lib/licensing/schedule.ts`. Tests cover: before due, warning week, locked, paid during the warning week, and paid after lock. |
-| L4 | Signed licence token (Ed25519 via `node:crypto`), with shared test vectors for the later Dart port. | L3 | D29 | Signing and verifying both work. A tampered token fails. Vectors live in `tests/vectors/`. |
-| L5 | Activation and token refresh in Kodernet One. The old endpoints keep their fields. | L2, L4 | D14, D15 | New fields are additive. L1 still passes. |
+| L4 | Signed licence token (Ed25519 via `node:crypto`), with shared test vectors for the later Dart port. | L3 | — | Signing and verifying both work. A tampered token fails. Vectors live in `tests/vectors/`. |
+| L5 | Activation and token refresh in Kodernet One. The old endpoints keep their fields. | L2, L4 | — | New fields are additive. L1 still passes. |
 | L6 | Fleet admin pages work on the Kodernet One schema. | F6, F19 | — | Each admin page renders against the migrated schema. Checklist result in Section 12. |
 
 ### Phase 4: quotations
 
 | ID | Task | Needs | Blocked by | Done when |
 |---|---|---|---|---|
-| QT1 | Quote calculation (pure): lines, discounts, tax passed in as a parameter, rounding. | — | D12 | Tests cover line rounding and totals. The tax rate is a parameter, never hard-coded. |
+| QT1 | Quote calculation (pure): lines, discounts, tax passed in as a parameter, rounding. | — | — | Tests cover line rounding and totals. The tax rate is a parameter, never hard-coded. |
 | QT2 | Quote tables with price snapshots. | F6 | — | `quotation_lines` store the unit price at issue. Re-pricing never changes an issued quote. |
 | QT3 | Quote admin UI: create, edit, status. | QT1, QT2, F15 | — | Lines are picked from the catalog. Totals match QT1 output. |
-| QT4 | Quote PDF. | QT3 | A PDF dependency needs owner approval. Raise it in Section 10 when you reach this task. | PDF totals equal QT1 output. File names use only letters, digits, spaces, `.`, `_`, `-`. |
-| QT5 | Send a quote through the chosen channel. | QT4 | D13 | Each send is logged. Failures retry up to a documented limit. |
+| QT4 | Quote PDF. | QT3 | — | PDF totals equal QT1 output. File names use only letters, digits, spaces, `.`, `_`, `-`. |
+| QT5 | Send a quote through the chosen channel. | QT4 | — | Each send is logged. Failures retry up to a documented limit. |
 
 ### Phase 5: hardware
 
 | ID | Task | Needs | Blocked by | Done when |
 |---|---|---|---|---|
 | HW1 | Suppliers and dated price history. | F6 | — | A price change adds a row with its date. History returns in date order. |
-| HW2 | Purchase orders and goods receipt. | HW1 | D10 | A receipt increases stock. Cost calculation waits for D10. |
+| HW2 | Purchase orders and goods receipt. | HW1 | — | A receipt increases stock. Cost calculation waits for D10. |
 | HW3 | Stock movement ledger. | HW2 | — | Every change is a row. The balance equals the sum of movements. |
 | HW4 | Selling price rule. | F14 | — | The price is typed or computed with `applyMarkup`, as the decision in force says (D8 and D9 are proposed). |
 | HW5 | Suppliers and supplier prices admin page. | HW1 | — | Owner to write. |
@@ -455,8 +455,8 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 |---|---|---|---|---|
 | S1 | Invoices, payments, and invoice numbers. | F6 | — | Numbers are unique and gap-free per year. The sequence lives in the database, not in app memory. Tests cover formatting. |
 | S2 | Licence charges and instalment plans. | L3, S1 | — | A 12-month plan creates 12 charges with due dates. A payment sets `paid_at`. |
-| S3 | Reminders before the due date and during the warning week. | S2, QT5 | D13 | One reminder per charge per stage. No duplicates on retry. |
-| S4 | Invoices admin page, and a logged way to void an invoice or reverse a payment. | S1 | D12 for any tax on the page | Owner to write. |
+| S3 | Reminders before the due date and during the warning week. | S2, QT5 | — | One reminder per charge per stage. No duplicates on retry. |
+| S4 | Invoices admin page, and a logged way to void an invoice or reverse a payment. | S1 | — | Owner to write. |
 
 ### Phase 7: finance
 
@@ -464,7 +464,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 |---|---|---|---|---|
 | FN1 | Expenses with categories and approval. | F6 | — | Create, edit, approve. An approved expense changes only through a logged reversal. |
 | FN2 | Accounts and transactions. | FN1 | — | An account balance equals the sum of its transactions. |
-| FN3 | Profit calculation (pure). | S2, HW2, FN1 | D10, D11 | Matches the formula in Plan §7.4. Tests use fixed inputs. |
+| FN3 | Profit calculation (pure). | S2, HW2, FN1 | — | Matches the formula in Plan §7.4. Tests use fixed inputs. |
 | FN4 | Dashboard: profit by product line for a chosen month. | FN3 | — | Renders from FN3. |
 | FN5 | Expenses and accounts admin pages. Decide whether approving an expense or taking a payment moves an account. | FN1, FN2 | — | Owner to write. |
 
@@ -540,6 +540,7 @@ Answered:
 | Q13 | Invoice numbers (D25): S1 issues `KN-2026-0001`. Is `KN` the prefix you want? Answer before the first real invoice: issued numbers do not change. | Owner, chat 2026-12-05: keep `KN-2026-0001` format (prefix `KN`). |
 | Q14 | Approve `motion` and `lucide-react` as runtime dependencies for the admin UI redesign (F24)? | Owner, chat 2026-12-05: yes, install `motion` and `lucide-react`. |
 | Q15 | FN5: Should approving an expense or recording an invoice payment automatically post a transaction to a selected account, or keep them manual/separate? Currently accounts move only through manual transactions (FN2). | Owner, chat 2026-12-05: yes — approving an expense or recording an invoice payment automatically posts a transaction to a selected account. |
+| Q16 | QT4: Approve `jspdf` as a runtime dependency for Quote PDF generation (already used in `D:\KODERNET\kodernet`). Run `npm audit` before installing. | Owner, chat 2026-12-05 ("Accept all recommended decisions"). |
 
 ## 11. Work ledger
 
@@ -582,6 +583,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | L3 | done | antigravity-2026-12-05-a | 2026-12-05 13:50 | `lib/licensing/schedule.ts`, `tests/schedule.test.ts`, `AGENTS.md` | `npm run check` (158 tests, 0 lint errors, 0 warnings, tsc exit 0). | Implemented pure `warningStart`, `lockTime`, `chargeStateAt`, and `scheduleStateAt` covering before due, warning week, locked, paid during warning week, paid after lock, and multi-charge D3 rules. Marked `done` under owner's standing permission. |
 | S2 | done | antigravity-2026-12-05-a | 2026-12-05 13:54 | `db/sales.sql`, `lib/db/{migrations,license-charges}.ts`, `lib/sales/license-charges.ts`, `app/api/admin/licenses/`, `app/(admin)/licenses/page.tsx`, `tests/license-charges.test.ts`, `AGENTS.md` | `npm run check` (163 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build` (47/47 static pages): exit 0. `POST /api/setup` on `kodernetone`: run 1 applied `sales-16-license-charges`, `sales-17-license-charges-index`; run 2 applied `[]`. Rolled-back DB tx test (`S2_ROLLED_BACK_DB_OK db=kodernetone charges=13 installments_paid=1 balance=7708.34`): 12-month plan (`92,500.00` total, exact cents `7708.34`), duplicate plan 409, `scheduleStateAt` warning/locked, charge pay increments `installments_paid` and credits account, double-pay 409, yearly fee added. Auth check: `GET /api/admin/licenses/.../charges` returned 401 unauth, 204 `OPTIONS`. | Added `license_charges` (`sales-16`, `sales-17`), pure 12-month instalment splitting and yearly fee due-date helpers (`D1`, `D2`, `D4`, `D6`), `/api/admin/licenses/[id]/charges` + `.../pay` routes, and the `Manage charges` modal in `/licenses` (with L3 warning/lock schedule status and optional `Q15` account deposit). Decided `D2`, `D3`, `D6` recorded in Section 4. No new dependencies. Marked `done` under owner's standing permission. |
 | S4 | done | antigravity-2026-12-05-a | 2026-12-05 14:54 | `db/sales.sql`, `lib/db/{migrations,invoices}.ts`, `lib/sales/invoice.ts`, `app/api/admin/invoices/`, `app/(admin)/invoices/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `tests/invoice.test.ts`, `AGENTS.md` | `npm run check` (150 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build` (47 routes): exit 0. `POST /api/setup` on `kodernetone`: run 1 applied 6 (`sales-08`..`sales-13`), run 2 applied `[]`. Rolled-back DB tx test (`issueInvoice`→`addPayment`→`reversePayment`→`voidInvoice`) passed; `/invoices` & APIs returned 401/307 unauth and 200 auth. | Built `/invoices` (no tax, D12 open) and logged void/payment-reversal endpoints (`POST /api/admin/invoices/[id]/void` and `.../payments/[paymentId]/reverse`). Active payments must be reversed before voiding; voided invoices keep their gap-free number. Committed on `main`. Marked `done` at the owner's acceptance. |
+| L2 | done | antigravity-2026-12-05-a | 2026-12-05 15:34 | `db/fleet.sql`, `lib/{keygen,format}.ts`, `lib/db/{migrations,license-lookup,license-charges}.ts`, `app/api/{activate,validate,register}/`, `app/api/keys/`, `app/api/admin/{overview,installations,installations/[machineId],commands}/`, `app/(admin)/{page,licenses/page,installations/page,installations/[machineId]/page}.tsx`, `tests/{keygen.test.ts,l2-harness.mjs}`, `AGENTS.md` | `npm run check` (165 tests incl. all 43 L1 contract tests, 0 lint errors/warnings, tsc exit 0) and `npm run build` (47/47 static pages): exit 0. `POST /api/setup` on `kodernetone`: run 1 applied `fleet-24`..`fleet-29` (6); run 2 applied `[]`. `GET /api/keys/list`: 401 unauth, 200 auth. Rolled-back DB tx test (`L2_ROLLED_BACK_DB_OK db=kodernetone pg_hash_match=true edition=pro_max`). | New keys use `KN-XXXX-XXXX-XXXX-XXXX`, return plain key once on generate, and store only SHA-256 `key_hash`, `sha256:` ref in `licenses.key`/`installations.license_key`, and masked `key_preview`. Legacy `BAKE-` and `KN-` keys both activate/validate; `edition` stored separately (`pro_offline` default, D24); `6month` retired for new keys (D7); `admin_audit` logs masked preview + id. Marked `done` under owner's standing permission. |
 
 ### 11.2 Archive
 
@@ -643,6 +645,7 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - Approving an expense or recording an invoice payment posts an append-only `account_transactions` entry to the chosen account inside the same transaction, and reversing either posts an offsetting entry using Sri Lanka's current date (Q15, FN5).
 - `eslint-config-next` 16.5.0 enforces `react-hooks/set-state-in-effect`: derive fallback dropdown values (such as a default loaded `accountId`) inline during render rather than synchronizing state inside a `useEffect` (S2).
 - Paying an `instalment` row in `license_charges` sets `paid_at`, increments `licenses.installments_paid` in the same transaction, and posts an `'in'` account transaction when an account is supplied (S2).
+- Licence keys now store only SHA-256 `key_hash`, a non-secret `sha256:` unique ref in `licenses.key`, masked `key_preview`, and separate `edition` (`pro_offline` default, D24); `/api/keys/*` accept `{ id }` or `{ key }` via `findLicenseByBody` and audit `auditTargetForLicense` instead of plaintext keys (L2).
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

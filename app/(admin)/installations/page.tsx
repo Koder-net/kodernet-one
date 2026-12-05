@@ -18,7 +18,7 @@ import {
   SearchInput,
   tableCls,
 } from '@/components/ui'
-import { fmtRelative, fmtBytes, fmtMoney, isExpired, TYPE_LABEL, TYPE_STYLE } from '@/lib/format.ts'
+import { EDITION_LABEL, EDITION_STYLE, fmtRelative, fmtBytes, fmtMoney, isExpired, TYPE_LABEL, TYPE_STYLE } from '@/lib/format.ts'
 
 interface Installation {
   machine_id: string
@@ -38,6 +38,7 @@ interface Installation {
   is_locked: boolean
   license_key: string | null
   license_type: string | null
+  license_edition: string | null
   license_active: boolean | null
   license_expires_at: string | null
   customer_name: string | null
@@ -183,9 +184,16 @@ export default function InstallationsPage() {
                       {i.license_key ? (
                         <>
                           <div className="mb-1 font-mono text-foreground">{i.license_key}</div>
-                          <Badge className={TYPE_STYLE[i.license_type ?? ''] ?? ''}>
-                            {TYPE_LABEL[i.license_type ?? ''] ?? i.license_type}
-                          </Badge>
+                          <div className="flex flex-wrap gap-1">
+                            {i.license_edition && (
+                              <Badge className={EDITION_STYLE[i.license_edition] ?? ''}>
+                                {EDITION_LABEL[i.license_edition] ?? i.license_edition}
+                              </Badge>
+                            )}
+                            <Badge className={TYPE_STYLE[i.license_type ?? ''] ?? ''}>
+                              {TYPE_LABEL[i.license_type ?? ''] ?? i.license_type}
+                            </Badge>
+                          </div>
                         </>
                       ) : (
                         <span className="text-faint">None</span>

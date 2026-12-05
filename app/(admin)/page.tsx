@@ -15,6 +15,7 @@ import {
   fmtShortDay,
   fmtBytes,
   TYPE_LABEL,
+  EDITION_LABEL,
   LEVEL_STYLE,
 } from '@/lib/format.ts'
 
@@ -27,7 +28,7 @@ interface Overview {
     fleet_sales_today: number
     fleet_db_mb: number
   }
-  expiringSoon: { key: string; customer_name: string | null; type: string; expires_at: string }[]
+  expiringSoon: { id?: number; key: string; customer_name: string | null; type: string; edition?: string; expires_at: string }[]
   staleDevices: { machine_id: string; hostname: string | null; nickname: string | null; last_seen_at: string }[]
   recentErrors: {
     id: number
@@ -166,11 +167,11 @@ export default function DashboardPage() {
           ) : (
             <div className="space-y-0.5">
               {data.expiringSoon.map((l) => (
-                <Link key={l.key} href="/licenses" className={rowLink}>
+                <Link key={l.id ?? l.key} href="/licenses" className={rowLink}>
                   <div className="min-w-0">
                     <p className="font-mono text-xs text-accent truncate">{l.key}</p>
                     <p className="text-muted-foreground text-xs truncate">
-                      {l.customer_name ?? 'No customer'}, {TYPE_LABEL[l.type] ?? l.type}
+                      {l.customer_name ?? 'No customer'}, {l.edition ? `${EDITION_LABEL[l.edition] ?? l.edition} · ` : ''}{TYPE_LABEL[l.type] ?? l.type}
                     </p>
                   </div>
                   <span className="text-alert text-xs font-medium shrink-0">{fmtDate(l.expires_at)}</span>

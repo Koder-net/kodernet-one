@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
+import { hashLicenseKey, normalizeLicenseKey } from '@/lib/keygen.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -23,7 +24,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ valid: false, error: 'key and machine_id are required' }, { status: 400, headers: CORS })
   }
 
-  const rows = await sql`SELECT * FROM licenses WHERE key = ${key} LIMIT 1`
+  const normalized = normalizeLicenseKey(key)
+  const keyHash = hashLicenseKey(normalized)
+
+  const rows = await sql`
+    SELECT * FROM licenses
+    WHERE key_hash = ${keyHash} OR key = ${normalized}
+    LIMIT 1
+  `
 
   if (rows.length === 0) {
     return NextResponse.json({ valid: false, error: 'Invalid license key' }, { headers: CORS })
@@ -42,7 +50,7 @@ export async function POST(req: NextRequest) {
     // reports, it's the same physical machine — rebind transparently instead
     // of locking the user out.
     if (legacy_machine_id && license.machine_id === legacy_machine_id) {
-      await sql`UPDATE licenses SET machine_id = ${machine_id} WHERE key = ${key} AND machine_id = ${legacy_machine_id}`
+      await sql`UPDATE licenses SET machine_id = ${machine_id} WHERE key = ${license.key} AND machine_id = ${legacy_machine_id}`
       license.machine_id = machine_id
     } else {
       return NextResponse.json({ valid: false, error: 'License is registered to a different machine' }, { headers: CORS })

@@ -184,6 +184,20 @@ export const TYPE_STYLE: Record<string, string> = {
   '6month': 'text-sky bg-sky/12 ring-1 ring-sky/25',
 }
 
+export const EDITION_LABEL: Record<string, string> = {
+  basic: 'Basic',
+  pro_offline: 'Pro Offline',
+  pro_online: 'Pro Online',
+  pro_max: 'Pro Max',
+}
+
+export const EDITION_STYLE: Record<string, string> = {
+  basic: 'text-muted-foreground bg-surface ring-1 ring-border',
+  pro_offline: 'text-info bg-info/12 ring-1 ring-info/25',
+  pro_online: 'text-ok bg-ok/12 ring-1 ring-ok/25',
+  pro_max: 'text-violet bg-violet/12 ring-1 ring-violet/25',
+}
+
 export const LEVEL_STYLE: Record<string, string> = {
   critical: 'text-bad bg-bad/12 ring-1 ring-bad/25',
   error: 'text-alert bg-alert/12 ring-1 ring-alert/25',

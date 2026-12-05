@@ -113,7 +113,14 @@ export async function POST(req: NextRequest) {
     } else if (type === 'deactivate_license') {
       await sql`
         UPDATE licenses SET is_active = FALSE
-        WHERE key = (SELECT license_key FROM installations WHERE machine_id = ${machineId})
+        WHERE id IN (
+          SELECT l.id
+          FROM installations i
+          JOIN licenses l
+            ON (i.license_key_hash IS NOT NULL AND l.key_hash = i.license_key_hash)
+            OR l.key = i.license_key
+          WHERE i.machine_id = ${machineId}
+        )
       `
     }
   }

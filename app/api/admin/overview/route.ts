@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { isAuthorized } from '@/lib/auth.ts'
+import { displayKeyForLicense } from '@/lib/db/license-lookup.ts'
 import { normalizeDbMoney } from '@/lib/format.ts'
 
 export async function GET(req: NextRequest) {
@@ -49,22 +50,52 @@ export async function GET(req: NextRequest) {
   }
 
   // Licenses expiring in the next 7 days — the main "act now" list
-  const expiringSoon = await sql`
-    SELECT key, customer_name, type, expires_at, installments_paid
+  const expiringRows = await sql<{
+    id: number
+    key: string
+    key_preview: string | null
+    customer_name: string | null
+    type: string
+    edition: string
+    expires_at: string
+    installments_paid: number
+  }>`
+    SELECT id, key, key_preview, customer_name, type, edition, expires_at, installments_paid
     FROM licenses
     WHERE is_active AND expires_at IS NOT NULL
       AND expires_at BETWEEN NOW() AND NOW() + INTERVAL '7 days'
     ORDER BY expires_at ASC
     LIMIT 10
   `
+  const expiringSoon = expiringRows.map(({ key_preview, ...rest }) => ({
+    ...rest,
+    key: displayKeyForLicense({ key: rest.key, key_preview }),
+  }))
 
-  const staleDevices = await sql`
-    SELECT machine_id, hostname, nickname, last_seen_at, license_key
-    FROM installations
-    WHERE last_seen_at < NOW() - INTERVAL '48 hours'
-    ORDER BY last_seen_at DESC
+  const staleRows = await sql<{
+    machine_id: string
+    hostname: string | null
+    nickname: string | null
+    last_seen_at: string
+    license_key: string | null
+    license_key_preview: string | null
+  }>`
+    SELECT i.machine_id, i.hostname, i.nickname, i.last_seen_at, i.license_key,
+           l.key_preview AS license_key_preview
+    FROM installations i
+    LEFT JOIN licenses l
+      ON (i.license_key_hash IS NOT NULL AND l.key_hash = i.license_key_hash)
+      OR l.key = i.license_key
+    WHERE i.last_seen_at < NOW() - INTERVAL '48 hours'
+    ORDER BY i.last_seen_at DESC
     LIMIT 10
   `
+  const staleDevices = staleRows.map(({ license_key_preview, ...rest }) => ({
+    ...rest,
+    license_key: rest.license_key
+      ? displayKeyForLicense({ key: rest.license_key, key_preview: license_key_preview })
+      : null,
+  }))
 
   const recentErrors = await sql`
     SELECT l.id, l.machine_id, l.level, l.category, l.message, l.created_at,

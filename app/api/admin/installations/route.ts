@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { isAuthorized } from '@/lib/auth.ts'
+import { displayKeyForLicense } from '@/lib/db/license-lookup.ts'
 import { normalizeDbMoneyOrNull } from '@/lib/format.ts'
 
 export async function GET(req: NextRequest) {
@@ -13,6 +14,8 @@ export async function GET(req: NextRequest) {
   const rows = await sql<{
     revenue_today: string | null
     revenue_total: string | null
+    license_key: string | null
+    license_key_preview: string | null
     [key: string]: unknown
   }>`
     SELECT
@@ -22,9 +25,11 @@ export async function GET(req: NextRequest) {
       i.is_locked, i.lock_reason,
       i.total_ram_gb::float AS total_ram_gb,
       (i.last_seen_at > NOW() - INTERVAL '10 minutes') AS is_online,
-      l.type       AS license_type,
-      l.is_active  AS license_active,
-      l.expires_at AS license_expires_at,
+      l.key_preview AS license_key_preview,
+      l.type        AS license_type,
+      l.edition     AS license_edition,
+      l.is_active   AS license_active,
+      l.expires_at  AS license_expires_at,
       l.customer_name,
       l.installments_paid,
       s.db_size_mb::float    AS db_size_mb,
@@ -39,13 +44,18 @@ export async function GET(req: NextRequest) {
       (SELECT COUNT(*)::int FROM commands c
         WHERE c.machine_id = i.machine_id AND c.status = 'pending') AS pending_commands
     FROM installations i
-    LEFT JOIN licenses l           ON l.key = i.license_key
+    LEFT JOIN licenses l
+      ON (i.license_key_hash IS NOT NULL AND l.key_hash = i.license_key_hash)
+      OR l.key = i.license_key
     LEFT JOIN installation_stats s ON s.machine_id = i.machine_id
     ORDER BY i.last_seen_at DESC
   `
 
-  const installations = rows.map((row) => ({
+  const installations = rows.map(({ license_key_preview, ...row }) => ({
     ...row,
+    license_key: row.license_key
+      ? displayKeyForLicense({ key: row.license_key, key_preview: license_key_preview })
+      : null,
     revenue_today: normalizeDbMoneyOrNull(row.revenue_today),
     revenue_total: normalizeDbMoneyOrNull(row.revenue_total),
   }))

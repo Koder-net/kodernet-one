@@ -29,7 +29,17 @@ import {
   tableCls,
   type RowAction,
 } from '@/components/ui'
-import { fmtColombo, fmtDate, fmtMoney, isExpired, PLAN_TOTAL, TYPE_LABEL, TYPE_STYLE } from '@/lib/format.ts'
+import {
+  EDITION_LABEL,
+  EDITION_STYLE,
+  fmtColombo,
+  fmtDate,
+  fmtMoney,
+  isExpired,
+  PLAN_TOTAL,
+  TYPE_LABEL,
+  TYPE_STYLE,
+} from '@/lib/format.ts'
 import { colomboDate } from '@/lib/input.ts'
 import { addMonthsColombo } from '@/lib/sales/license-charges.ts'
 
@@ -38,6 +48,7 @@ interface License {
   key: string
   machine_id: string | null
   type: string
+  edition: string
   activated_at: string | null
   expires_at: string | null
   is_active: boolean
@@ -385,6 +396,7 @@ export default function LicensesPage() {
   const [genOpen, setGenOpen] = useState(false)
   const [genCount, setGenCount] = useState('1')
   const [genType, setGenType] = useState('lifetime')
+  const [genEdition, setGenEdition] = useState('pro_offline')
   const [genCustomer, setGenCustomer] = useState('')
   const [genNotes, setGenNotes] = useState('')
   const [genResult, setGenResult] = useState<string[]>([])
@@ -394,6 +406,7 @@ export default function LicensesPage() {
   const [editCustomer, setEditCustomer] = useState('')
   const [editNotes, setEditNotes] = useState('')
   const [editType, setEditType] = useState('lifetime')
+  const [editEdition, setEditEdition] = useState('pro_offline')
 
   const licenses = useMemo(() => data?.licenses ?? [], [data])
 
@@ -447,6 +460,7 @@ export default function LicensesPage() {
         body: JSON.stringify({
           count: Number(genCount),
           type: genType,
+          edition: genEdition,
           customer_name: genCustomer || undefined,
           notes: genNotes || undefined,
         }),
@@ -470,7 +484,7 @@ export default function LicensesPage() {
       next >= total
         ? `Record FINAL payment (${next}/${total}) for ${l.key}?\n\nThis upgrades the license to LIFETIME.`
         : `Record payment ${next}/${total} for ${l.key}?\n\nThis extends access by 30 days.`
-    await call('/api/keys/extend', { key: l.key }, question)
+    await call('/api/keys/extend', { id: l.id }, question)
   }
 
   const openEdit = (l: License) => {
@@ -478,6 +492,7 @@ export default function LicensesPage() {
     setEditCustomer(l.customer_name ?? '')
     setEditNotes(l.notes ?? '')
     setEditType(l.type)
+    setEditEdition(l.edition ?? 'pro_offline')
   }
 
   const actionsFor = (l: License): RowAction[] => {
@@ -486,7 +501,6 @@ export default function LicensesPage() {
     if (l.is_active && PLAN_TOTAL[l.type] && l.machine_id)
       list.push({ label: 'Record payment', tone: 'ok', disabled: busy, onSelect: () => handleRecordPayment(l) })
     list.push({ label: 'Edit details', onSelect: () => openEdit(l) })
-    list.push({ label: 'Copy key', onSelect: () => copyText(l.key, say, 'Key copied') })
     if (l.machine_id)
       list.push({
         label: 'Unbind from device',
@@ -495,7 +509,7 @@ export default function LicensesPage() {
         onSelect: () =>
           call(
             '/api/keys/unbind',
-            { key: l.key },
+            { id: l.id },
             `Release ${l.key} from its current machine?\n\nThe customer will be able to activate it on a different computer.`,
           ),
       })
@@ -504,21 +518,21 @@ export default function LicensesPage() {
         label: 'Deactivate',
         tone: 'bad',
         disabled: busy,
-        onSelect: () => call('/api/keys/deactivate', { key: l.key }, `Deactivate ${l.key}?`),
+        onSelect: () => call('/api/keys/deactivate', { id: l.id }, `Deactivate ${l.key}?`),
       })
     else
       list.push({
         label: 'Reactivate',
         tone: 'ok',
         disabled: busy,
-        onSelect: () => call('/api/keys/reactivate', { key: l.key }, `Reactivate ${l.key}?`),
+        onSelect: () => call('/api/keys/reactivate', { id: l.id }, `Reactivate ${l.key}?`),
       })
     if (!l.machine_id && !l.activated_at)
       list.push({
         label: 'Delete key',
         tone: 'bad',
         disabled: busy,
-        onSelect: () => call('/api/keys/delete', { key: l.key }, `Permanently delete unused key ${l.key}?`),
+        onSelect: () => call('/api/keys/delete', { id: l.id }, `Permanently delete unused key ${l.key}?`),
       })
     return list
   }
@@ -583,25 +597,17 @@ export default function LicensesPage() {
               {filtered.map((l) => (
                 <tr key={l.id} className={tableCls.row}>
                   <td className="px-5 py-3.5">
-                    <button
-                      type="button"
-                      onClick={() => copyText(l.key, say, 'Key copied')}
-                      title="Copy key"
-                      className="group inline-flex items-center gap-1.5 rounded-md font-mono text-xs text-foreground hover:text-accent"
-                    >
-                      {l.key}
-                      <Copy
-                        className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-                        aria-hidden="true"
-                      />
-                    </button>
+                    <span className="font-mono text-xs text-foreground">{l.key}</span>
                   </td>
                   <td className="px-5 py-3.5 text-foreground text-xs">
                     {l.customer_name ?? <span className="text-faint">-</span>}
                     {l.notes && <div className="text-faint truncate max-w-40">{l.notes}</div>}
                   </td>
                   <td className="px-5 py-3.5">
-                    <Badge className={TYPE_STYLE[l.type] ?? ''}>{TYPE_LABEL[l.type] ?? l.type}</Badge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge className={EDITION_STYLE[l.edition] ?? ''}>{EDITION_LABEL[l.edition] ?? l.edition}</Badge>
+                      <Badge className={TYPE_STYLE[l.type] ?? ''}>{TYPE_LABEL[l.type] ?? l.type}</Badge>
+                    </div>
                   </td>
                   <td className="px-5 py-3.5">{statusBadge(l)}</td>
                   <td className="px-5 py-3.5 text-xs">
@@ -660,12 +666,19 @@ export default function LicensesPage() {
       {/* Generate modal */}
       <Modal open={genOpen} onClose={() => setGenOpen(false)} title="Generate license keys">
         <div className="space-y-4">
-          <div className="grid grid-cols-[1fr_96px] gap-3">
-            <Field label="Type">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_88px] gap-3">
+            <Field label="Edition">
+              <Select value={genEdition} onChange={setGenEdition}>
+                <option value="pro_offline">Pro Offline</option>
+                <option value="pro_online">Pro Online</option>
+                <option value="pro_max">Pro Max</option>
+                <option value="basic">Basic</option>
+              </Select>
+            </Field>
+            <Field label="Payment plan">
               <Select value={genType} onChange={setGenType}>
-                <option value="lifetime">Lifetime (full payment)</option>
-                <option value="6month">6-Month Plan (6 installments)</option>
-                <option value="1year">1-Year Plan (12 installments)</option>
+                <option value="lifetime">Lifetime (one-time)</option>
+                <option value="1year">1-Year Plan (12 instalments)</option>
               </Select>
             </Field>
             <Field label="Count">
@@ -720,6 +733,14 @@ export default function LicensesPage() {
           <Field label="Notes">
             <Input value={editNotes} onChange={setEditNotes} />
           </Field>
+          <Field label="Edition">
+            <Select value={editEdition} onChange={setEditEdition}>
+              <option value="pro_offline">Pro Offline</option>
+              <option value="pro_online">Pro Online</option>
+              <option value="pro_max">Pro Max</option>
+              <option value="basic">Basic</option>
+            </Select>
+          </Field>
           <Field
             label="Plan type"
             hint={
@@ -734,8 +755,8 @@ export default function LicensesPage() {
           >
             <Select value={editType} onChange={setEditType}>
               <option value="lifetime">Lifetime</option>
-              <option value="6month">6-Month Plan</option>
               <option value="1year">1-Year Plan</option>
+              {editing?.type === '6month' && <option value="6month">6-Month Plan (legacy)</option>}
             </Select>
           </Field>
           <div className="flex justify-end gap-2">
@@ -746,10 +767,11 @@ export default function LicensesPage() {
               disabled={busy}
               onClick={async () => {
                 await call('/api/keys/update', {
-                  key: editing!.key,
+                  id: editing!.id,
                   customer_name: editCustomer,
                   notes: editNotes,
                   type: editType,
+                  edition: editEdition,
                 })
                 setEditing(null)
               }}

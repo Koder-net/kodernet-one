@@ -98,7 +98,8 @@ export async function payLicenseCharge(
   try {
     return await inTransaction(client, "BEGIN", async (): Promise<PayChargeResult> => {
       const found = await client.query(
-        `SELECT c.id, c.charge_kind, c.instalment_no, c.amount, c.paid_at, l.key AS license_key
+        `SELECT c.id, c.charge_kind, c.instalment_no, c.amount, c.paid_at,
+                COALESCE(l.key_preview, l.key) AS license_key
          FROM license_charges c
          JOIN licenses l ON l.id = c.license_id
          WHERE c.id = $1 AND c.license_id = $2
