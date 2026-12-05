@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { sql } from '@/lib/db.ts'
-import { generateLicenseKey } from '@/lib/keygen.ts'
+import { generateLicenseKey, keyHashPrefix } from '@/lib/keygen.ts'
 import { isAuthorized } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
@@ -26,17 +26,22 @@ export async function POST(req: NextRequest) {
   } catch { /* use defaults */ }
 
   const keys: string[] = []
+  const keyIds: number[] = []
+  const keyHashes: string[] = []
 
   for (let i = 0; i < count; i++) {
     let key = generateLicenseKey()
     let inserted = false
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        await sql`
+        const rows = await sql<{ id: number }>`
           INSERT INTO licenses (key, type, customer_name, notes)
           VALUES (${key}, ${type}, ${customer_name ?? null}, ${notes ?? null})
+          RETURNING id
         `
         keys.push(key)
+        if (rows[0]?.id !== undefined) keyIds.push(rows[0].id)
+        keyHashes.push(keyHashPrefix(key))
         inserted = true
         break
       } catch { key = generateLicenseKey() }
@@ -49,7 +54,7 @@ export async function POST(req: NextRequest) {
   await logAdminAction(
     'license_generate',
     customer_name ?? null,
-    { count: keys.length, type, keys },
+    { count: keys.length, type, key_ids: keyIds, key_hashes: keyHashes },
     clientIp(req.headers)
   )
 
