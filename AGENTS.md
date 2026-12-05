@@ -8,10 +8,551 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-<!-- BEGIN:nextjs-agent-upgrade -->
+# AGENTS.md — Kodernet One
 
-## Next.js upgrade reminders
+Version 5 · Last updated 2026-12-05 · Fresh start on the new Next.js app. Database: Aiven PostgreSQL (D21). Driver approved and sheet linked (Q7, Q8).
 
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+This file is the complete instruction set for every AI agent (Claude Code or any other tool) and every human working in this repository. Read Sections 0 to 7 and Section 11 before you change anything. Tools that read `CLAUDE.md` load this file through `@AGENTS.md`.
 
-<!-- END:nextjs-agent-upgrade -->
+How to use this file:
+
+- Section 0: rules that always apply.
+- Sections 1 to 3: what the product is, what exists now, and how to set up.
+- Section 4: decisions. Section 5: engineering rules. Section 6: how to work alongside other agents. Section 7: when a task is done.
+- Section 8: the task backlog. Section 10: questions the owner must answer. Section 11: the work ledger.
+- Section 12: lessons from earlier work. Read the parts that match your task.
+
+This file is living. When you finish a task, update your row in Section 11 and add any non-obvious lesson to Section 12.
+
+## 0. Rules at a glance
+
+1. Read Sections 0 to 7 and 11 first. Claim your task in Section 11 before you write code.
+2. Build only decisions marked `decided` or `proposed` in Section 4. If your task needs an `open` decision or an unanswered question, set it to `blocked`, add a row to Section 10, and pick another task.
+3. Money is integer cents in code (`bigint`), `NUMERIC(14,2)` in the database, and a string when PostgreSQL returns it, as node-postgres does by default. Never use floats for money (5.1).
+4. Database access is raw SQL to the owner's Aiven PostgreSQL, through the `pg` driver (D30). Pass every value as a parameter. Never build SQL by joining strings. Migrations are idempotent. Development work uses the development database only (5.2).
+5. The six POS endpoints are a frozen contract. Additive changes only (5.3).
+6. Every route except the six POS endpoints checks `isAuthorized(req)` first and returns 401 when it fails. Compare secrets only with `isValidAdminSecret`, never with `===` (5.4).
+7. Never put secrets into code, logs, commits, or this file. That covers `.env*` files, `DATABASE_URL`, `ADMIN_SECRET`, the Google service account JSON, and licence keys (5.8).
+8. Do not change the Kodernet POS desktop app, the mobile POS app, or the live pos-license-server repository (Section 2).
+9. Do not add a runtime dependency without owner approval recorded in Section 10. Prefer Node's built-in `node:crypto` and `fetch` (5.9).
+10. Do not push, deploy, or merge into `main`. The owner does those (6.4).
+11. Before you finish: run the checks in Section 7, update your ledger row, and record any non-obvious lesson in Section 12.
+
+## 1. What Kodernet One is
+
+Kodernet One is the all-in-one platform for Kodernet's own business. It replaces the separate pos-license-server web app and adds the rest of the business.
+
+Modules, in build order:
+
+- **Price catalog** (Phase 1). The editions (Basic, Pro Offline, Pro Online, Pro Max), the Mobile package, and hardware. Imported from the Google Sheet "Kodernet POS Prices".
+- **Licence server and fleet admin** (Phase 1 port, then Phase 2). Issues and checks licence keys for the desktop POS, receives telemetry, and sends remote commands. Merged from pos-license-server.
+- **Licence sales** (Phase 6). One-time payments, and 12-month instalment plans. An unpaid charge gets one week of warnings, then the device locks (D4, D5).
+- **Quotations** (Phase 4), **hardware procurement and stock** (Phase 5), **invoices** (Phase 6), **expenses and profit** (Phase 7).
+
+Users are Kodernet staff. The owner builds and runs Kodernet One on their own computer for now, and will host it later (D20).
+
+Out of scope: the Kodernet POS desktop app, the mobile POS app, shop websites, the restaurant ordering site, and hosting (Section 2).
+
+## 2. Starting point
+
+Check this table when you start, and again when you claim a task.
+
+| Item | Where | Status |
+|---|---|---|
+| Kodernet One app (fresh Next.js app) | GitHub `Koder-net/kodernet-one` (https://github.com/Koder-net/kodernet-one.git), cloned on the owner's computer | Owner-provided. Check `package.json` and the folder layout at Step 0. |
+| License-server app code | https://github.com/Koder-net/pos-license-server.git, at commit `645fd12` or later | Not ported yet (task F19). Read it. Do not change the live repo. |
+| Database | The owner's Aiven PostgreSQL development database. Connection string and CA certificate go in `.env.local` | Ready. Never use a production database. |
+| Price sheet | Google Sheet "Kodernet POS Prices": https://docs.google.com/spreadsheets/d/1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4/edit?usp=sharing. Its spreadsheet ID goes in `.env.local` as `GOOGLE_SHEETS_SPREADSHEET_ID`. | Source of selling prices (D8). How the app reads it is open (Q1). A snapshot is in 2.1. |
+| Kodernet POS desktop app (Electron, SQLite) | https://github.com/Koder-net/kodernet-pos2.0-techshop.git (private, `Koder-net`) | Do not change (D18). |
+| Kodernet POS mobile app (Flutter, SQLite) | https://github.com/Koder-net/pos-mobile-offline-1.git (private, `Koder-net`) | Do not change (D17). It has no AGENTS.md or CLAUDE.md, and no licence code. |
+
+This repository is the only context a coding agent gets. The business plan (cited as "Plan §n") and the owner's notes live in the owner's Claude project, not here, so ask the owner to paste a section when you need one. Every repository and sheet an agent must read is linked in the table above.
+
+### 2.1 Price sheet snapshot (2026-12-05)
+
+The live sheet is the source of truth. This snapshot is for tests and for checking the importer's output. The importer reads the live sheet (F13). The sheet writes prices in more than one style: `15,000`, `Rs. 15,000` and `50,000.00`.
+
+Software packages (tab "Software Packages"):
+
+| Package | Price (Rs.) | Included (from the sheet) |
+|---|---|---|
+| Kodernet POS Mobile | 15,000 | Mobile POS, inventory, orders, customers, suppliers and reporting. |
+| Kodernet POS Basic | 40,000 | Six Manager permissions and offline sales counter. |
+| Kodernet POS Pro Offline | 80,000 | Basic plus full local shop management. |
+| Kodernet POS Pro Online | 92,500 | Pro Offline plus cloud sync and WhatsApp integration. |
+| Kodernet POS Pro Max | 125,000 | Pro Online plus a connected e-commerce website and WhatsApp. |
+
+Step-ups: Basic to Pro Offline is +40,000. Pro Offline to Pro Online is +12,500. Pro Online to Pro Max is +32,500. The Pro Online step equals the Pro Online yearly fee (D1), but these are separate amounts. Do not link them in code. D2 is still open.
+
+Hardware (tab "Hardware"):
+
+| Item | Condition | Price (Rs.) |
+|---|---|---|
+| i5 Full Set PC | Used | 50,000.00 |
+| i5 POS Touch Machine | Brand New | 135,000.00 |
+| Xprinter 80T Thermal Receipt Printer | Brand New | 12,500.00 |
+| Desktop Barcode Scanner | Brand New | 15,500.00 |
+| Handheld Barcode Scanner | Brand New | 11,500.00 |
+| Cash Drawer | Brand New | 12,500.00 |
+| x printer 4Inch DIRECT thermal barcode usb printer (XP-T451B) | Brand New | 50,000.00 |
+| Xprinter XP-365B 2-in-1 Barcode & Label Printer | Brand New | 20,000.00 |
+| Mobile 2-in-1 Receipt and Sticker Printer | Brand New | 20,000.00 |
+| ABD90 – 30kg Electronic Barcode Label Printing Scale | Brand New | 155,000.00 |
+| ABD86 – 15kg Electronic Barcode Label Printing Scale | Brand New | 169,000.00 |
+
+The five feature tabs (Mobile, Basic, Pro Offline, Pro Online, Pro Max) list what each edition includes. F13 does not import them. They are for the entitlement map (L5). Read them from the live sheet when you need them.
+
+## 3. Setup on a computer
+
+Prerequisites:
+
+- Node.js 22.18 or newer. Tests use Node's built-in TypeScript type stripping.
+- npm and Git.
+- The owner's Aiven PostgreSQL development connection string, and the Aiven CA certificate in PEM form.
+- Claude Code or another coding agent, opened in this folder. `CLAUDE.md` imports this file, so the rules load automatically.
+
+### Step 0: check the starting point (every new agent does this once)
+
+1. Run `git status`. If there are changes you did not make, do not touch them. Add a question to Section 10 and stop.
+2. Check `package.json` for `next`, `pg` and `@types/pg`. `pg` (runtime) and `@types/pg` (dev) are approved (Q7). If either is missing, run `npm audit`, then install it: `npm install pg` and `npm install --save-dev @types/pg`. Record the audit result and the installed versions in your ledger row.
+3. Check whether the app uses `app/` or `src/app/` at the root. Record the answer in Section 9.
+4. Make sure these config entries exist, and add any that are missing. Record what you changed in your ledger row.
+   - `tsconfig.json`: `"allowImportingTsExtensions": true` under `compilerOptions`.
+   - `package.json` `scripts`: `"test": "node --experimental-strip-types --test \"tests/*.test.ts\""` and `"check": "npm test && npm run lint && tsc --noEmit"`.
+   - `.gitignore`: `!.env.example` after `.env*`.
+
+### Setup commands
+
+On macOS or Linux. On Windows PowerShell, use `Copy-Item` instead of `cp`.
+
+```bash
+npm install
+cp .env.example .env.local     # then fill in the values below
+npm test                       # needs no env vars and no database; all tests must pass
+npm run dev                    # http://localhost:3000
+```
+
+Environment variables, in `.env.local` only. This file is never committed.
+
+| Variable | Needed for | Value |
+|---|---|---|
+| `DATABASE_URL` | Any database work | The owner's Aiven development connection string. Remove any `sslmode=` parameter; the code sets TLS itself (5.2). Never a production string. |
+| `DATABASE_CA_CERT` | Any database work | The Aiven CA certificate as PEM text on one line, with `\n` for line breaks. Never turn certificate checks off. |
+| `ADMIN_SECRET` | Admin login, `/api/setup`, `x-admin-secret` callers | A random value you generate, for example with `openssl rand -hex 32`. Changing it signs everyone out. |
+| `GOOGLE_SHEETS_SPREADSHEET_ID` | Price import (F13) | `1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4` (the ID in the sheet link in Section 2). |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Price import (F13) | Service account credentials. Blocked on Q1. |
+
+Database setup, once the migration route exists (F6). With the dev server running:
+
+```bash
+curl -X POST http://localhost:3000/api/setup -H "x-admin-secret: $ADMIN_SECRET"
+```
+
+Run it twice. The second run must apply nothing.
+
+## 4. Decisions register
+
+Status meanings:
+
+- **decided**: binding. Build it.
+- **proposed**: you may build it. Note in your ledger row that you used a proposed decision.
+- **open**: do not build it. Any task that needs it is `blocked`.
+
+"Plan §n" refers to `claude/kodernet-all-in-one-plan.md` in the Kodernet Claude project. If you need a section, ask the owner to paste it.
+
+| ID | Decision | Status | Source |
+|---|---|---|---|
+| D1 | Pro Online carries a Rs. 12,500 yearly fee. Offline software does not. | decided | Owner, 2026-12-05 |
+| D2 | Does Pro Max also carry the yearly fee? Does Pro Online's Rs. 92,500 already cover its first year? | open | Plan §10 #1 |
+| D3 | Does the one-week warn-then-lock rule apply to every unpaid charge, or only to instalments? | open | Plan §10 #2 |
+| D4 | One-time payment is preferred. A "1 year" plan is paid in 12 monthly instalments within the year. It is not a subscription. | decided | Owner, 2026-12-05 |
+| D5 | An unpaid charge gets one week after its due date to be paid. Warnings show during that week. The device locks at the end of it. | decided | Owner, 2026-12-05 |
+| D6 | Is the yearly fee due on a fixed date from activation, or on a set day each year? | open | Plan §10 #3 |
+| D7 | Do the 6-month and 1-year plan types still exist? | open | Plan §10 #4 |
+| D8 | Selling prices are edited in the Google Sheet, and Kodernet One imports them. | decided | Owner, chat 2026-12-05 (answer to plan §10 #5, option A) |
+| D9 | Selling prices are typed by hand. `applyMarkup` exists but is not applied automatically. | proposed | Plan §10 #6 |
+| D10 | Hardware costing: weighted average or FIFO? | open | Plan §10 #7 |
+| D11 | Revenue recognition: at sale, or as each payment arrives? | open | Plan §4.4 |
+| D12 | VAT or SSCL registration, and the tax treatment of quotes and invoices. | open | Plan §10 #17 |
+| D13 | Channel for quotes, invoices and reminders: WhatsApp, email, or both. | open | Plan §7.2 |
+| D14 | What stays usable on a locked device. Proposed minimum: exporting data is always allowed. | open | Plan §10 #11 |
+| D15 | Offline unlock code, for customers who cannot reach the server after paying. | open | Plan §10 #10 |
+| D16 | Kodernet One repository: `Koder-net/kodernet-one`, the fresh Next.js app the owner named for continued implementation. | decided | Owner, chat 2026-12-05 |
+| D17 | The mobile POS does not need a licence. It stays as it is. | decided | Owner, 2026-12-05 |
+| D18 | The Kodernet POS desktop app is not changed for now. Its fixes come later. | decided | Owner, 2026-12-05 |
+| D19 | Priority: build and finish Kodernet One first. | decided | Owner, 2026-12-05 |
+| D20 | The owner builds and runs Kodernet One on their own computer now. Hosting comes later. | decided | Owner, 2026-12-05 |
+| D21 | Database provider: Aiven for PostgreSQL. The owner has an Aiven development database. | decided | Owner, chat 2026-12-05 |
+| D22 | Staff roles: `owner`, `admin`, `staff`. | proposed | Plan §6 (People) |
+| D23 | Who uses Kodernet One: staff only, or resellers and partners too? | open | Plan §10 #16 |
+| D24 | How the existing licence types (`lifetime`, `1year`, `6month`) map to editions when licences migrate. | open | Plan §8 (Migration) |
+| D25 | Kodernet One invoice numbers: a prefix, the year, and a sequence, issued only by Kodernet One. | proposed | Plan §10 #15 |
+| D26 | Whether shops host their own websites, or Kodernet hosts them. | open | Plan §10 #18 |
+| D27 | Which other mobile app shares the Google Cloud project (the mobile README mentions two). | open | Plan §10 #12 |
+| D28 | Keep the Android package ID `com.zors.pos.zors_pos_mobile`? Changing it breaks the Google sign-in setup. | open | Plan §10 #13 |
+| D29 | Who holds the Ed25519 signing key for licence tokens, and where it is stored. | open | Plan §10 #14 |
+| D30 | Database access is raw SQL to PostgreSQL (Aiven), through the `pg` (node-postgres) driver. Driver approved (Q7, 2026-12-05). | decided | Owner, chat 2026-12-05 |
+
+## 5. Engineering rules
+
+### 5.1 Money
+
+- In code, amounts are `Cents`, a `bigint` count of cents, from `lib/money.ts`.
+- In the database, amounts are `NUMERIC(14,2)`. The `pg` driver returns them as strings.
+- Read input with `parseRupees`. Read database values with `fromDbNumeric`. Write database values with `toDbNumeric`. Display with `formatRs`.
+- Never use `::float`, `Number(...)`, `parseFloat`, or `toFixed` on money.
+- Write `BigInt(100)`, not literals such as `100n`. `tsconfig` targets ES2017.
+- Rounding is `percentOf` (half away from zero). Any other rounding needs a ledger note and a test.
+
+### 5.2 Database (raw SQL, D30)
+
+Driver: `pg` (node-postgres), connecting to the owner's Aiven PostgreSQL. The driver is approved (Q7). Use this helper, `lib/db.ts`:
+
+```ts
+// lib/db.ts
+import { Pool, type QueryResultRow } from "pg";
+
+declare global {
+  var kodernetPool: Pool | undefined;
+}
+
+export function getPool(): Pool {
+  if (!globalThis.kodernetPool) {
+    const url = process.env.DATABASE_URL;
+    const ca = process.env.DATABASE_CA_CERT;
+    if (!url) throw new Error("DATABASE_URL is not set");
+    if (!ca) throw new Error("DATABASE_CA_CERT is not set");
+    globalThis.kodernetPool = new Pool({
+      connectionString: url,
+      ssl: { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true },
+      max: 5,
+    });
+  }
+  return globalThis.kodernetPool;
+}
+
+// Tagged template: every interpolated value becomes a $n parameter.
+export async function sql<T extends QueryResultRow = QueryResultRow>(
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+): Promise<T[]> {
+  const text = strings.reduce((acc, part, i) => (i === 0 ? part : `${acc}$${i}${part}`), "");
+  const result = await getPool().query<T>(text, values);
+  return result.rows;
+}
+
+// usage
+const rows = await sql<{ id: string; code: string }>`SELECT id, code FROM catalog_items WHERE code = ${code}`;
+```
+
+Rules:
+
+- Never write the connection string or the CA certificate into an error message or a log.
+- Aiven requires TLS. Keep certificate checks on. Never set `rejectUnauthorized` to `false`, and never leave out the CA certificate.
+- Never join strings to build SQL. Dynamic table or column names come only from a fixed allow-list in code.
+- Migrations: one ordered list in `lib/db/migrations.ts`, with entries shaped `{ id: string, sql: string }`. Use one DDL statement per entry. The matching `db/*.sql` file is the readable copy. A unit test (F6) fails if the two differ.
+- Applied migrations are recorded in `schema_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`. `POST /api/setup` creates that table if it is missing, runs each unapplied entry in order, records it, and returns the ids it applied. A second run returns an empty list.
+- Write idempotent DDL: `CREATE ... IF NOT EXISTS`, and guarded `ALTER`.
+- No `DROP`, `TRUNCATE`, or destructive `ALTER` without an owner decision in Section 4.
+- New tables use `TEXT` primary keys holding `crypto.randomUUID()` values.
+- Timestamps are `TIMESTAMPTZ`, stored in UTC and displayed in `Asia/Colombo`.
+- Only ever run migrations against the development database. Record each run in your ledger row.
+
+### 5.3 POS contract (frozen)
+
+These six endpoints are called by installed desktop POS builds. They are unauthenticated, and scoped by `machine_id`:
+
+`POST /api/register`, `POST /api/activate`, `POST /api/validate`, `POST /api/heartbeat`, `POST /api/logs`, `POST /api/commands/ack`
+
+- Keep their paths, request fields, response fields, and status codes. You may add response fields. Never remove or rename one.
+- Do not add auth to them. Do not add them to the `proxy.ts` matcher.
+- Heartbeat ingest runs inside a `try/catch`. Command delivery runs after it, always (5.7).
+- Any change to these endpoints needs the L1 contract tests updated, and a ledger note.
+
+### 5.4 Security
+
+- Every route except the six POS endpoints handles `OPTIONS`, then calls `isAuthorized(req)`, and returns 401 when it fails. The one current exception is `GET /api/installations`, tracked as F11.
+- `isValidAdminSecret` compares SHA-256 digests of the two values with `crypto.timingSafeEqual`, so the secret's length does not leak. Never use `===` on secrets.
+- Staff passwords (F8): `scrypt` from `node:crypto`, with a random salt per user. Never store plain text. Never use plain SHA-256.
+- TOTP (F9): implement it with `node:crypto` HMAC. Do not add a library without approval.
+- `proxy.ts` only redirects browsers. It is not the security boundary.
+- Licence keys: store only a hash. Show the plain key once, at creation. Never log it or write it to `admin_audit`.
+- Do not echo environment values, stack traces, or SQL text in responses or logs.
+
+### 5.5 Code structure
+
+- Pure modules (`lib/money.ts`, `lib/catalog/*`, `lib/licensing/*`) must not import `next`, the database driver, or any server-only API. They must run under `npm test` with no environment.
+- Route handlers stay thin: parse input, validate, call a pure function or a database helper, return the response.
+- Exported functions have explicit return types. No `any`.
+- For errors caused by user input, return a result object such as `{ ok: false, reason }` instead of throwing. The price importer is the model.
+- Admin changes are logged with `logAdminAction` (`lib/audit.ts`).
+- Imports between `.ts` files use the `.ts` extension. `tsconfig` has `allowImportingTsExtensions`.
+
+### 5.6 Next.js 16
+
+- Read the guide for your task in `node_modules/next/dist/docs/` before you write a new page or route. Heed its deprecation notices.
+- `middleware.ts` is now `proxy.ts`, at the root, exporting `proxy`.
+- Route handler `params` is a Promise. Write `await ctx.params`, and type it as `{ params: Promise<{...}> }`.
+- `cookies()` is async. Write `await cookies()`.
+- Paths in this file assume the router is at `app/`. If the owner's installation uses `src/app/`, put every `app/` path under `src/`. Record the answer in Section 9.
+
+### 5.7 Known gotchas (from the license server; these have caused real bugs)
+
+- **PostgreSQL returns `NUMERIC` as a string.** The `pg` driver does this by default. TypeScript types can still say `number`, so the compiler does not catch it. Use `fromDbNumeric` for money.
+- **Heartbeat upserts use `COALESCE`** for health and stats fields. A failed client probe (null) keeps the last known value. A real `0` still overwrites. Do not switch these back to bare `EXCLUDED.x`.
+- **Telemetry ingest must never gate command delivery.** Ingest in `/api/heartbeat` runs in a `try/catch`, and commands are delivered after it. An earlier bug left every command `pending` forever, because unexpected client data threw during ingest.
+- **POS row ids are `TEXT`.** Real installs store UUID strings in columns declared as `INTEGER`. Normalise them with `rowId()`, and cast prunes with `::text[]`. Never narrow them back to INT.
+- **`NOT (x = ANY('{}'))` is TRUE for every row.** Skip any prune driven by a client-supplied id list when the list is empty. Otherwise it deletes all of that machine's rows.
+- **Command types:** `lock`, `unlock`, `message`, `deactivate_license`, `reset_trial`, `extend_trial`, `force_sync`, `request_logs`. Lock and unlock also set `installations.is_locked`, which is the source of truth.
+
+### 5.8 Personal data and secrets
+
+- Store only what a feature needs. Say what each new personal field is for, in your ledger row.
+- Staff names, phone numbers, and IP addresses are personal data under Sri Lanka's Personal Data Protection Act (No. 9 of 2022). Do not log them.
+- Never commit `.env.local`, service account JSON, database URLs, or licence keys.
+
+### 5.9 Dependencies
+
+- A new runtime dependency needs owner approval, recorded as an answered row in Section 10 and copied into your ledger row.
+- Run `npm audit` before you add an approved dependency, and record the result.
+- Development tools are allowed if you record them in your ledger row.
+- Approved so far (Q7, 2026-12-05): `pg` as a runtime dependency and `@types/pg` as a development dependency. Nothing else is approved.
+- Before you add any package, check whether `node:crypto` or `fetch` already does the job.
+
+## 6. Working method
+
+### 6.1 Roles
+
+- **Owner**: sets decisions (Section 4), answers questions (Section 10), reviews and merges finished work, and deploys later.
+- **Builder agent**: claims one task at a time and finishes it.
+- **Reviewer agent** (optional): reads the diff of a `ready` task, runs the checks, and writes its verdict in the ledger. It does not merge.
+
+### 6.2 Starting a task
+
+1. Read Sections 0 to 7 and Section 11. Read the Section 4 decisions your task depends on, and the Section 12 lessons for its area.
+2. Run Step 0 (Section 3) if you have not done it in this clone.
+3. Run `git status`. If there are changes you did not make, stop and add a question to Section 10.
+4. Pick one task from Section 8 where:
+   - it has no row in Section 11, or its row is `reopened`,
+   - every task in its `Needs` column is `done`,
+   - no decision in its `Blocked by` column is `open`, and no question in that column is unanswered.
+5. Claim it. Add a row to Section 11 with status `claimed`, your agent id, and the current UTC time. A claimed row is the lock. Do not work on a task someone else has claimed. A claim older than 24 hours with no commits on its branch may be taken over. Set the row to `reopened` and note the takeover.
+6. Create an isolated workspace: `git worktree add ../kodernet-one-<ID> -b task/<ID>`. Work there. Run `npm install` if `node_modules` is missing.
+
+Agent ids use the tool name, the date, and a letter, for example `claude-code-2026-12-06-a`.
+
+### 6.3 While working
+
+- Stay inside your task's files. If you must change another file, list it in your ledger row.
+- For pure logic, write the tests first, or at least in the same change.
+- Do not edit Sections 0 to 7 or Section 4. Propose a change in Section 10 instead.
+- Do not add a runtime dependency without approval (5.9).
+- Do not run destructive commands against any database.
+
+### 6.4 Finishing a task
+
+1. Run the checks in Section 7.
+2. Update your row in Section 11: status `ready`, the files you changed, the exact commands you ran with their results, and notes.
+3. Add any non-obvious lesson to Section 12.
+4. If you found new work, add it to Section 8 with the next free ID for its phase, for example `F20` or `L7`. Never renumber an existing ID.
+5. Commit on your task branch with a clear message. Do not push. Do not merge into `main`.
+6. The owner reviews the branch, runs `npm run check`, merges it, and then changes your row to `done`.
+
+### 6.5 When you are blocked
+
+Set your row to `blocked`, name the decision ID or question ID that stops you, and add a row to Section 10. Then pick another task. Do not wait for an answer.
+
+### 6.6 Ledger hygiene
+
+- Edit only your own row. If a merge conflicts in Section 11, keep both sides' rows.
+- When Section 11.1 has more than 40 rows, move `done` rows older than 14 days to Section 11.2, one line per task.
+
+## 7. Definition of done and checks
+
+A task is done when all of these are true:
+
+- Its acceptance criteria in Section 8 are met.
+- `npm test` passes, and any new pure logic has tests.
+- `npm run lint` and `npx tsc --noEmit` report no new errors in the files you touched.
+- For a route or page change, `npm run build` passes, or your ledger row says why it could not run.
+- For a migration change, the migration test passes. `POST /api/setup` ran twice against the development database, with both results recorded.
+- Money follows 5.1. No secrets were added. Personal data follows 5.8.
+- For a change to a POS endpoint, the L1 contract tests pass, or your row says why they do not exist yet.
+- Your ledger row is updated.
+
+Commands:
+
+```bash
+npm test          # unit tests (no database, no env vars)
+npm run lint      # ESLint with the Next.js config
+npx tsc --noEmit  # typecheck
+npm run build     # production build (for route or page changes)
+npm run check     # test, lint and typecheck together
+```
+
+## 8. Backlog
+
+Work in this table stays `todo` until a claimed row exists in Section 11. Columns: `Needs` lists tasks that must be `done` first. `Blocked by` lists open decisions or unanswered questions that stop the task.
+
+### Phase 1: foundation
+
+| ID | Task | Needs | Blocked by | Done when |
+|---|---|---|---|---|
+| F6 | Split `db/catalog.sql` into one migration entry per statement in `lib/db/migrations.ts`. Add `schema_migrations`. Wire `POST /api/setup` to apply unapplied migrations. | F4, F19 | — | The migration list matches `db/catalog.sql` (unit test). Setup applies the catalog tables once. A second run applies nothing. |
+| F7 | First full check with dependencies installed. Fix errors in the existing code. | F18, F19 | Q2 | `npm run check` and `npm run build` pass. Each fix is listed in Section 12. |
+| F8 | Staff accounts: table, and admin create, list, disable. | F6 | — | Passwords are salted and hashed with `scrypt`, never stored in plain text. Hashing has unit tests. |
+| F9 | Admin login with password and TOTP 2FA. `ADMIN_SECRET` stays as break-glass. | F8 | — | Login needs the password and a valid TOTP code. The TOTP window logic has unit tests. Break-glass logins are audited (F10). |
+| F10 | Audit every admin change with the acting user. | F8 | — | `logAdminAction` records the actor ID. Break-glass actions are recorded as `break-glass`. |
+| F11 | Fix `GET /api/installations`: check `isAuthorized` first, and compare secrets with `isValidAdminSecret`. | F19 | — | No `===` on secrets. Auth works with a cookie or a header. The response shape is unchanged. Callers are confirmed first (Section 12). |
+| F12 | Stop writing plaintext licence keys to `admin_audit` in `keys/generate`. | F19 | — | The audit row stores only a key ID or hash prefix. Existing rows are noted in Section 12. |
+| F13 | Read the price sheet on the server through the Google Sheets API. Sign the service account JWT with `node:crypto`. | F3, Q1 | Q1 | Returns `SheetRow[]` for the Software Packages and Hardware tabs. Credentials come from env only and are never logged. Unit test with a mocked `fetch`. |
+| F14 | Catalog import: dry run, then commit. | F6, F13 | — | A dry run returns items and issues, with no writes. A commit upserts `catalog_items`, appends `catalog_price_history` when a price changes, and writes `catalog_import_runs`. |
+| F15 | Catalog admin page: items, prices, history, and the last import's issues. | F14 | — | Renders from the database. Amounts use `formatRs`. No float arithmetic on money. |
+| F16 | CI workflow that runs `npm run check`. | F7 | — | `.github/workflows/ci.yml` exists. It is switched on only when the owner hosts the repo (D20). |
+| F17 | Update `README.md` for Kodernet One: routes, environment, setup, workflow. | F8 | — | README matches the code. Old license-server text stays only where it is still true. |
+| F18 | Pure modules, written fresh: `lib/money.ts` (5.1), `lib/catalog/price-import.ts` (imports the sheet tabs, reports issues, writes nothing), `db/catalog.sql`, and `.env.example` with the variables in Section 3. Each module has a test file under `tests/`. | — | — | `npm test` passes. Each parse rule in Section 12 has a test. |
+| F19 | Port the license-server app into this repo: `app/api/*` (including the six POS endpoints), `app/(admin)/*`, `components/`, `proxy.ts`, and `lib/auth.ts`, `lib/db.ts`, `lib/audit.ts`, `lib/format.ts`, `lib/http.ts`, `lib/keygen.ts`. Source: pos-license-server at `645fd12`. Keep its raw SQL. Its database calls go through the `sql` tag in `lib/db.ts` (5.2). | F18 | — | `npm run build` passes after the F7 checks. All six POS paths exist with the same fields and status codes. No secret appears in code. The source commit is recorded in your ledger row. Do not fix F11 or F12 inside F19. |
+
+### Phase 2: licensing and fleet merge
+
+| ID | Task | Needs | Blocked by | Done when |
+|---|---|---|---|---|
+| L1 | Contract tests for the six POS endpoints, using golden request and response fixtures captured from pos-license-server. | F6, F19 | — | The same inputs give the same status codes and field names. Fixtures live in `tests/contract/`. |
+| L2 | Licence keys stored as hashes. New keys use a new prefix. Existing `BAKE-` keys still validate. | F6, F19 | D24 | The plain key is shown once. Only the hash is stored. Old and new keys both validate. Tests cover both. |
+| L3 | Payment schedule (pure): warning start, lock time, and state at a given time. | — | D3 | `lib/licensing/schedule.ts`. Tests cover: before due, warning week, locked, paid during the warning week, and paid after lock. |
+| L4 | Signed licence token (Ed25519 via `node:crypto`), with shared test vectors for the later Dart port. | L3 | D29 | Signing and verifying both work. A tampered token fails. Vectors live in `tests/vectors/`. |
+| L5 | Activation and token refresh in Kodernet One. The old endpoints keep their fields. | L2, L4 | D14, D15 | New fields are additive. L1 still passes. |
+| L6 | Fleet admin pages work on the Kodernet One schema. | F6, F19 | — | Each admin page renders against the migrated schema. Checklist result in Section 12. |
+
+### Phase 4: quotations
+
+| ID | Task | Needs | Blocked by | Done when |
+|---|---|---|---|---|
+| QT1 | Quote calculation (pure): lines, discounts, tax passed in as a parameter, rounding. | — | D12 | Tests cover line rounding and totals. The tax rate is a parameter, never hard-coded. |
+| QT2 | Quote tables with price snapshots. | F6 | — | `quotation_lines` store the unit price at issue. Re-pricing never changes an issued quote. |
+| QT3 | Quote admin UI: create, edit, status. | QT1, QT2, F15 | — | Lines are picked from the catalog. Totals match QT1 output. |
+| QT4 | Quote PDF. | QT3 | A PDF dependency needs owner approval. Raise it in Section 10 when you reach this task. | PDF totals equal QT1 output. File names use only letters, digits, spaces, `.`, `_`, `-`. |
+| QT5 | Send a quote through the chosen channel. | QT4 | D13 | Each send is logged. Failures retry up to a documented limit. |
+
+### Phase 5: hardware
+
+| ID | Task | Needs | Blocked by | Done when |
+|---|---|---|---|---|
+| HW1 | Suppliers and dated price history. | F6 | — | A price change adds a row with its date. History returns in date order. |
+| HW2 | Purchase orders and goods receipt. | HW1 | D10 | A receipt increases stock. Cost calculation waits for D10. |
+| HW3 | Stock movement ledger. | HW2 | — | Every change is a row. The balance equals the sum of movements. |
+| HW4 | Selling price rule. | F14 | — | The price is typed or computed with `applyMarkup`, as the decision in force says (D8 and D9 are proposed). |
+
+### Phase 6: sales and receivables
+
+| ID | Task | Needs | Blocked by | Done when |
+|---|---|---|---|---|
+| S1 | Invoices, payments, and invoice numbers. | F6 | — | Numbers are unique and gap-free per year. The sequence lives in the database, not in app memory. Tests cover formatting. |
+| S2 | Licence charges and instalment plans. | L3, S1 | D2, D6 | A 12-month plan creates 12 charges with due dates. A payment sets `paid_at`. |
+| S3 | Reminders before the due date and during the warning week. | S2, QT5 | D13 | One reminder per charge per stage. No duplicates on retry. |
+
+### Phase 7: finance
+
+| ID | Task | Needs | Blocked by | Done when |
+|---|---|---|---|---|
+| FN1 | Expenses with categories and approval. | F6 | — | Create, edit, approve. An approved expense changes only through a logged reversal. |
+| FN2 | Accounts and transactions. | FN1 | — | An account balance equals the sum of its transactions. |
+| FN3 | Profit calculation (pure). | S2, HW2, FN1 | D10, D11 | Matches the formula in Plan §7.4. Tests use fixed inputs. |
+| FN4 | Dashboard: profit by product line for a chosen month. | FN3 | — | Renders from FN3. |
+
+Not scheduled: desktop POS fixes (D18), mobile sync (D17 means no licence work; sync needs its own decision), shop website management (D26).
+
+## 9. Architecture and file map
+
+Target layout. Paths are relative to the repo root. If the owner's installation uses `src/app/`, put `app/` under `src/` (5.6).
+
+```
+AGENTS.md            this file
+CLAUDE.md            imports AGENTS.md, for Claude Code
+README.md            app readme (F17)
+proxy.ts             redirects browsers away from admin pages; not security (F19)
+app/                 (or src/app/, see 5.6)
+  (admin)/           admin pages: fleet, installations, licences, logs, commands (F19, F15)
+  api/
+    register, activate, validate, heartbeat, logs, commands/ack   POS-facing, frozen (5.3)
+    admin/*, keys/*, installations, setup                         admin-facing, call isAuthorized
+components/          shared UI pieces
+lib/
+  money.ts           PURE: cents, parsing, formatting, rounding (F18)
+  catalog/           PURE: price-sheet importer (F18); sheet reader (F13)
+  db.ts              PostgreSQL pool and `sql` tag for Aiven (pg, D30)
+  db/migrations.ts   ordered migration list (F6)
+  auth.ts            admin session and secret checks (F19; F8, F9)
+  audit.ts           logAdminAction (F19; F10)
+  format.ts          display helpers
+  http.ts            HTTP helpers
+  keygen.ts          licence key generation (hashes, L2)
+  licensing/         PURE: schedule.ts (L3), token signing (L4)
+db/
+  catalog.sql        readable catalog DDL (F18; matched by F6)
+tests/
+  *.test.ts          node:test unit tests (npm test)
+  fixtures/          sample sheet rows
+  contract/          L1 golden fixtures
+  vectors/           L4 signing vectors
+.github/workflows/ci.yml   CI (F16)
+```
+
+Layout answer (Step 0, 5.6): the app uses `app/` at the repo root. There is no `src/` folder (checked 2026-12-05).
+
+## 10. Questions for the owner
+
+Agents add a row when they are blocked. The owner writes the answer in the Answer column. The owner then moves the answer into Section 4 as a decision.
+
+Open:
+
+| ID | Question | Blocks | Raised | Answer |
+|---|---|---|---|---|
+| Q1 | Google Sheets access: a service account (recommended), or the owner's own Google login? | F13 | 2026-12-05 | — |
+| Q2 | Lint and typecheck baseline: fix errors in the existing code as part of F7, or as separate tasks? | F7 | 2026-12-05 | — |
+
+Answered:
+
+| ID | Question | Answer |
+|---|---|---|
+| Q6 | Database layer: raw SQL or an ORM? | Raw SQL to Aiven PostgreSQL (D21). Recorded as D30. |
+| Q7 | Approve `pg` (node-postgres) as a runtime dependency, with `@types/pg` as a development dependency, for raw SQL to Aiven. | Approved 2026-12-05. See 5.9 and D30. |
+| Q8 | Link to the Google Sheet "Kodernet POS Prices". | https://docs.google.com/spreadsheets/d/1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4/edit?usp=sharing (Section 2). The ID goes in `.env.local`. |
+
+## 11. Work ledger
+
+Agents update only their own row. Keep each cell short. Tasks appear here once claimed. Unclaimed work lives in Section 8. Statuses: `claimed`, `blocked`, `ready`, `done`, `reopened`.
+
+### 11.1 Active
+
+| ID | Status | Agent | Updated (UTC) | Files | Verified | Notes |
+|---|---|---|---|---|---|---|
+| Step 0 | ready | claude-code-2026-12-05-a | 2026-12-05 09:42 | `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`, `AGENTS.md` | `npm audit`: 0 vulnerabilities before and after install. `npm test` (0 tests), `npm run lint`, `npx tsc --noEmit`: exit 0. | Installed `pg` 8.23.1 and `@types/pg` 8.23.1 (Q7). Added `allowImportingTsExtensions`, `test` and `check` scripts, `!.env.example`. Not committed. |
+| F18 | claimed | claude-code-2026-12-05-a | 2026-12-05 09:46 | — | — | — |
+
+### 11.2 Archive
+
+(none yet)
+
+## 12. Learnings and gotchas
+
+Agents add lessons here. Keep each one to a few lines, and say where you found it.
+
+- The license-server code has never been built with dependencies. Expect errors on the first real run (F7).
+- `next.config.ts` turns on `cacheComponents`. Route files then cannot export `dynamic`, `revalidate`, `fetchCache` or `runtime`. Check ported routes and pages for this (F19). Found at Step 0 in the Next.js docs under `node_modules/next/dist/docs/`.
+- `npm install` warns that ESLint 10 is outside the peer range of the plugins in `eslint-config-next` 16.5.0. Lint still exited 0 at Step 0. Suspect this first if lint crashes (F7).
+- `GET /api/installations` compares the admin secret with `!==` and skips `isAuthorized`. Fix it in F11. Confirm its callers first, because its response shape must not change.
+- `lib/money.ts` avoids BigInt literals because `tsconfig` targets ES2017. Write `BigInt(100)`, not `100n`.
+- Tests run with `node --experimental-strip-types`. Relative imports need the `.ts` extension.
+- A single-file `tsc` run needs `--ignoreConfig` to take files on the command line. Without it, tsc refuses.
+- The price sheet stores prices as text. `parseRupees` accepts `Rs. 15,000`, `50,000.00`, and `1,000.5`. It rejects Indian-style grouping such as `1,50,000`.
+- `.gitignore` has `.env*`, which hides `.env.example`. The line `!.env.example` restores it.
+- PostgreSQL drivers return `NUMERIC` as a string. Keep that in mind for every query that returns money (5.7).
+- The mobile POS stores passwords as unsalted SHA-256 and backs up the whole database to Google Drive. Do not copy either pattern into Kodernet One.
+- Keep one DDL statement per migration entry. It makes each step easy to apply, record, and test.
+- The owner's database is Aiven PostgreSQL (owner chat, 2026-12-05). Aiven requires TLS with its CA certificate, which `lib/db.ts` handles. Hosted Postgres plans often have small connection limits, so the pool is kept small and reused across dev-server reloads.
+- The price sheet has seven tabs. F13 reads Software Packages and Hardware. The five feature tabs are for the entitlement map later (L5). Do not import them in F13.
+- The sheet is CSV-like. Prices are quoted text with thousands commas ("15,000"), and hardware notes contain line breaks inside quoted fields. Use a CSV parser that handles both.
+- Hardware condition is `Brand New` or `Used`. Map `Brand New` to `new`.
+- Trim cell text before matching. The Pro Online feature `Whatsapp integrated ` has a trailing space.
+- The Pro Online feature text "receive delivery updates any more" is probably a typo in customer-facing copy (plan §3). Confirm with the owner before reusing it.
