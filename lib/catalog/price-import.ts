@@ -182,37 +182,40 @@ function toItem(row: SheetRow): { ok: true; item: CatalogItem } | { ok: false; r
   };
 }
 
-/**
- * Imports the price tabs from a workbook, given as tab name to rows of text.
- * Other tabs are ignored. A row with a problem is reported and left out.
- */
-export function importWorkbook(
-  tabs: Readonly<Record<string, readonly (readonly string[])[]>>,
-): ImportResult {
+/** Turns named rows into items. A row with a problem is reported and left out. */
+export function importRows(rows: readonly SheetRow[]): ImportResult {
   const items: CatalogItem[] = [];
   const issues: ImportIssue[] = [];
   const seen = new Map<string, string>();
 
-  for (const tab of CATALOG_TABS) {
-    const sheet = toSheetRows(tab, tabs[tab] ?? []);
-    issues.push(...sheet.issues);
-
-    for (const row of sheet.rows) {
-      const result = toItem(row);
-      if (!result.ok) {
-        issues.push({ tab, rowNumber: row.rowNumber, reason: result.reason });
-        continue;
-      }
-      const earlier = seen.get(result.item.code);
-      if (earlier !== undefined) {
-        const reason = `${result.item.name}: same item as ${earlier}, so this row was left out`;
-        issues.push({ tab, rowNumber: row.rowNumber, reason });
-        continue;
-      }
-      seen.set(result.item.code, `${tab} row ${row.rowNumber}`);
-      items.push(result.item);
+  for (const row of rows) {
+    const { tab, rowNumber } = row;
+    const result = toItem(row);
+    if (!result.ok) {
+      issues.push({ tab, rowNumber, reason: result.reason });
+      continue;
     }
+    const earlier = seen.get(result.item.code);
+    if (earlier !== undefined) {
+      const reason = `${result.item.name}: same item as ${earlier}, so this row was left out`;
+      issues.push({ tab, rowNumber, reason });
+      continue;
+    }
+    seen.set(result.item.code, `${tab} row ${rowNumber}`);
+    items.push(result.item);
   }
 
   return { items, issues };
+}
+
+/**
+ * Imports the price tabs from a workbook, given as tab name to rows of text.
+ * Other tabs are ignored. Problems with a whole tab are listed first.
+ */
+export function importWorkbook(
+  tabs: Readonly<Record<string, readonly (readonly string[])[]>>,
+): ImportResult {
+  const sheets = CATALOG_TABS.map((tab) => toSheetRows(tab, tabs[tab] ?? []));
+  const { items, issues } = importRows(sheets.flatMap((sheet) => sheet.rows));
+  return { items, issues: [...sheets.flatMap((sheet) => sheet.issues), ...issues] };
 }
