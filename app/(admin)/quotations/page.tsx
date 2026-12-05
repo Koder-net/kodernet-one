@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock3,
+  Download,
   Edit3,
   FileCheck2,
   Plus,
@@ -174,12 +175,14 @@ function QuotationDetailModal({
   quotationId,
   busy,
   onClose,
+  onDownloadPdf,
   onEditDraft,
   onChangeStatus,
 }: {
   quotationId: string
   busy: boolean
   onClose: () => void
+  onDownloadPdf: (id: string) => void
   onEditDraft: (detail: QuotationDetailRow) => void
   onChangeStatus: (id: string, nextStatus: QuotationStatus) => void
 }) {
@@ -287,6 +290,9 @@ function QuotationDetailModal({
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <Button variant="secondary" icon={Download} disabled={busy} onClick={() => onDownloadPdf(detail.id)}>
+              Download PDF
+            </Button>
             {detail.status === 'draft' && (
               <>
                 <Button variant="secondary" icon={Edit3} disabled={busy} onClick={() => onEditDraft(detail)}>
@@ -744,9 +750,14 @@ export default function QuotationsPage() {
     }
   }
 
+  function downloadPdf(id: string) {
+    window.open(`/api/admin/quotations/${encodeURIComponent(id)}/pdf`, '_blank', 'noopener,noreferrer')
+  }
+
   function rowActions(q: QuotationSummaryRow): RowAction[] {
     const actions: RowAction[] = [
       { label: 'View details', onSelect: () => setViewingId(q.id) },
+      { label: 'Download PDF', onSelect: () => downloadPdf(q.id) },
     ]
     if (q.status === 'draft') {
       actions.push({ label: 'Edit draft', onSelect: () => void openEditForRow(q.id) })
@@ -891,6 +902,7 @@ export default function QuotationsPage() {
           quotationId={viewingId}
           busy={busy}
           onClose={() => setViewingId(null)}
+          onDownloadPdf={downloadPdf}
           onEditDraft={(detail) => {
             setViewingId(null)
             setEditingQuote(detail)
