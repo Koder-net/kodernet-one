@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import Link from 'next/link'
 import { usePolling } from '@/components/hooks'
-import { Copy, KeyRound, Plus } from 'lucide-react'
+import { Copy, CreditCard, KeyRound, Plus } from 'lucide-react'
 import {
   Card,
   Badge,
@@ -12,6 +12,7 @@ import {
   Select,
   Modal,
   Spinner,
+  RowsLoading,
   EmptyState,
   Meter,
   adminFetch,
@@ -28,7 +29,9 @@ import {
   tableCls,
   type RowAction,
 } from '@/components/ui'
-import { fmtDate, isExpired, PLAN_TOTAL, TYPE_LABEL, TYPE_STYLE } from '@/lib/format.ts'
+import { fmtColombo, fmtDate, fmtMoney, isExpired, PLAN_TOTAL, TYPE_LABEL, TYPE_STYLE } from '@/lib/format.ts'
+import { colomboDate } from '@/lib/input.ts'
+import { addMonthsColombo } from '@/lib/sales/license-charges.ts'
 
 interface License {
   id: number
@@ -46,6 +49,320 @@ interface License {
   nickname: string | null
 }
 
+interface ChargeRow {
+  id: string
+  charge_kind: 'instalment' | 'yearly_fee' | 'one_time'
+  instalment_no: number | null
+  amount: string
+  due_at: string
+  paid_at: string | null
+  account_name: string | null
+}
+
+interface ChargesResponse {
+  charges: ChargeRow[]
+  schedule: {
+    status: 'ok' | 'warning' | 'locked'
+    warningAt: string | null
+    lockAt: string | null
+    graceDaysRemaining: number | null
+  }
+}
+
+interface AccountOption {
+  id: string
+  name: string
+  balance: string
+}
+
+function LicenseChargesModal({
+  license,
+  accounts,
+  onClose,
+  onChanged,
+  say,
+}: {
+  license: License
+  accounts: AccountOption[]
+  onClose: () => void
+  onChanged: () => void
+  say: (msg: string) => void
+}) {
+  const { data, loading, error, reload } = usePolling<ChargesResponse>(
+    `/api/admin/licenses/${license.id}/charges`,
+  )
+  const [mode, setMode] = useState<'instalment_plan' | 'yearly_fee' | 'one_time'>('instalment_plan')
+  const [totalAmount, setTotalAmount] = useState('92,500.00')
+  const [startDate, setStartDate] = useState(() =>
+    license.activated_at ? colomboDate(new Date(license.activated_at)) : colomboDate(new Date()),
+  )
+  const [singleAmount, setSingleAmount] = useState('12,500.00')
+  const [dueDate, setDueDate] = useState(() =>
+    addMonthsColombo(license.activated_at ? colomboDate(new Date(license.activated_at)) : colomboDate(new Date()), 12),
+  )
+  const [formError, setFormError] = useState('')
+  const [payingCharge, setPayingCharge] = useState<ChargeRow | null>(null)
+  const [payAccountId, setPayAccountId] = useState('')
+  const [payDate, setPayDate] = useState(() => colomboDate(new Date()))
+  const [payError, setPayError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const effectivePayAccountId = accounts.some((a) => a.id === payAccountId)
+    ? payAccountId
+    : (accounts[0]?.id ?? '')
+
+  const createPlanOrCharge = async () => {
+    setBusy(true)
+    setFormError('')
+    try {
+      const payload =
+        mode === 'instalment_plan'
+          ? { mode, totalAmount, startDate }
+          : { mode, amount: singleAmount, dueDate }
+      const res = await adminFetch<{ created: number }>(`/api/admin/licenses/${license.id}/charges`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      say(res.created === 12 ? 'Created 12 monthly instalment charges' : 'Charge added')
+      reload()
+      onChanged()
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'Could not create charge')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const recordChargePayment = async () => {
+    if (!payingCharge) return
+    setBusy(true)
+    setPayError('')
+    try {
+      await adminFetch(`/api/admin/licenses/${license.id}/charges/${payingCharge.id}/pay`, {
+        method: 'POST',
+        body: JSON.stringify({ paidOn: payDate || undefined, accountId: effectivePayAccountId }),
+      })
+      setPayingCharge(null)
+      say('Charge payment recorded')
+      reload()
+      onChanged()
+    } catch (e) {
+      setPayError(e instanceof Error ? e.message : 'Could not record payment')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const charges = data?.charges ?? []
+  const schedule = data?.schedule
+
+  return (
+    <Modal open onClose={onClose} title={`Charges · ${license.key}`} width="max-w-2xl">
+      {loading && !data ? (
+        <RowsLoading rows={5} />
+      ) : error && !data ? (
+        <ErrorState message={error} onRetry={reload} />
+      ) : (
+        <div className="space-y-5 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface p-4">
+            <div>
+              <p className="text-xs text-muted-foreground">Customer</p>
+              <p className="font-semibold text-foreground">{license.customer_name ?? 'No customer'}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {license.activated_at ? `Activated ${fmtDate(license.activated_at)}` : 'Not activated yet'}
+              </p>
+            </div>
+            {schedule && (
+              <div className="text-right">
+                {schedule.status === 'locked' ? (
+                  <Badge className="text-bad bg-bad/12 ring-1 ring-bad/25">Locked (overdue)</Badge>
+                ) : schedule.status === 'warning' ? (
+                  <Badge className="text-warn bg-warn/12 ring-1 ring-warn/25">
+                    Warning · {schedule.graceDaysRemaining}d left
+                  </Badge>
+                ) : (
+                  <Badge className="text-ok bg-ok/12 ring-1 ring-ok/25">Schedule OK</Badge>
+                )}
+              </div>
+            )}
+          </div>
+
+          <form
+            className="space-y-3 rounded-2xl bg-surface p-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void createPlanOrCharge()
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Add charges</p>
+              <Segmented
+                id="charge-mode"
+                label="Charge mode"
+                value={mode}
+                onChange={(m) => {
+                  setMode(m)
+                  setFormError('')
+                }}
+                options={[
+                  { id: 'instalment_plan', label: '12-month plan' },
+                  { id: 'yearly_fee', label: 'Yearly fee' },
+                  { id: 'one_time', label: 'One-time' },
+                ]}
+              />
+            </div>
+
+            {mode === 'instalment_plan' ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Total plan amount (Rs.)">
+                  <Input value={totalAmount} onChange={setTotalAmount} placeholder="92,500.00" />
+                </Field>
+                <Field label="First due date" hint="Creates 12 monthly charges">
+                  <Input type="date" value={startDate} onChange={setStartDate} />
+                </Field>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Amount (Rs.)">
+                  <Input value={singleAmount} onChange={setSingleAmount} placeholder="12,500.00" />
+                </Field>
+                <Field label="Due date" hint={mode === 'yearly_fee' ? 'Fixed date from activation (D6)' : undefined}>
+                  <Input type="date" value={dueDate} onChange={setDueDate} />
+                </Field>
+              </div>
+            )}
+
+            {formError && (
+              <p role="alert" className="text-xs text-bad">
+                {formError}
+              </p>
+            )}
+            <div className="flex justify-end">
+              <Button size="sm" type="submit" disabled={busy}>
+                {busy ? 'Saving…' : mode === 'instalment_plan' ? 'Create 12 charges' : 'Add charge'}
+              </Button>
+            </div>
+          </form>
+
+          {charges.length === 0 ? (
+            <p className="rounded-2xl bg-surface px-4 py-3 text-xs text-muted-foreground">
+              No scheduled charges on this key yet.
+            </p>
+          ) : (
+            <div className="overflow-hidden rounded-2xl border border-border">
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Charge</th>
+                    <th className={tableCls.th}>Due</th>
+                    <th className={`${tableCls.th} text-right`}>Amount</th>
+                    <th className={tableCls.th}>Paid</th>
+                    <th className={tableCls.th}>
+                      <span className="sr-only">Action</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {charges.map((ch) => (
+                    <tr key={ch.id} className="border-t border-border">
+                      <td className="px-4 py-2.5 text-foreground">
+                        {ch.charge_kind === 'instalment'
+                          ? `Instalment ${ch.instalment_no ?? ''}/12`
+                          : ch.charge_kind === 'yearly_fee'
+                            ? 'Yearly fee'
+                            : 'One-time'}
+                      </td>
+                      <td className="px-4 py-2.5 whitespace-nowrap text-muted-foreground">{fmtDate(ch.due_at)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums font-medium">{fmtMoney(ch.amount)}</td>
+                      <td className="px-4 py-2.5 text-xs">
+                        {ch.paid_at ? (
+                          <span className="text-ok">
+                            {fmtColombo(ch.paid_at)}
+                            {ch.account_name ? ` · ${ch.account_name}` : ''}
+                          </span>
+                        ) : (
+                          <Badge className="text-warn bg-warn/12">Unpaid</Badge>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        {!ch.paid_at && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={CreditCard}
+                            disabled={busy}
+                            onClick={() => {
+                              setPayingCharge(ch)
+                              setPayError('')
+                            }}
+                          >
+                            Pay
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {payingCharge && (
+            <form
+              className="space-y-3 rounded-2xl border border-border bg-surface p-4"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void recordChargePayment()
+              }}
+            >
+              <p className="font-medium text-foreground">
+                Record payment for {fmtMoney(payingCharge.amount)}
+              </p>
+              {accounts.length === 0 ? (
+                <p role="alert" className="text-xs text-warn">
+                  No accounts exist yet.{' '}
+                  <Link href="/accounts" className="font-semibold underline">
+                    Create an account
+                  </Link>{' '}
+                  first.
+                </p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Deposit to account">
+                    <Select value={effectivePayAccountId} onChange={setPayAccountId}>
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name} ({fmtMoney(a.balance)})
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Paid date">
+                    <Input type="date" value={payDate} onChange={setPayDate} />
+                  </Field>
+                </div>
+              )}
+              {payError && (
+                <p role="alert" className="text-xs text-bad">
+                  {payError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setPayingCharge(null)}>
+                  Cancel
+                </Button>
+                <Button size="sm" type="submit" disabled={busy || !effectivePayAccountId}>
+                  {busy ? 'Saving…' : 'Confirm payment'}
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+    </Modal>
+  )
+}
+
 function statusBadge(l: License) {
   if (!l.is_active) return <Badge className="text-bad bg-bad/12 ring-1 ring-bad/25">Deactivated</Badge>
   if (isExpired(l.expires_at)) return <Badge className="text-alert bg-alert/12 ring-1 ring-alert/25">Expired</Badge>
@@ -57,10 +374,12 @@ type LicenseFilter = 'all' | 'active' | 'unused' | 'expired' | 'deactivated'
 
 export default function LicensesPage() {
   const { data, loading, error, reload } = usePolling<{ licenses: License[] }>('/api/keys/list')
+  const accountsRes = usePolling<{ accounts: AccountOption[] }>('/api/admin/accounts')
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<LicenseFilter>('all')
   const [busy, setBusy] = useState(false)
   const [toast, say] = useToast()
+  const [chargesFor, setChargesFor] = useState<License | null>(null)
 
   // Generate form
   const [genOpen, setGenOpen] = useState(false)
@@ -163,6 +482,7 @@ export default function LicensesPage() {
 
   const actionsFor = (l: License): RowAction[] => {
     const list: RowAction[] = []
+    list.push({ label: 'Manage charges', onSelect: () => setChargesFor(l) })
     if (l.is_active && PLAN_TOTAL[l.type] && l.machine_id)
       list.push({ label: 'Record payment', tone: 'ok', disabled: busy, onSelect: () => handleRecordPayment(l) })
     list.push({ label: 'Edit details', onSelect: () => openEdit(l) })
@@ -439,6 +759,20 @@ export default function LicensesPage() {
           </div>
         </div>
       </Modal>
+
+      {chargesFor && (
+        <LicenseChargesModal
+          key={chargesFor.id}
+          license={chargesFor}
+          accounts={accountsRes.data?.accounts ?? []}
+          onClose={() => setChargesFor(null)}
+          onChanged={() => {
+            reload()
+            accountsRes.reload()
+          }}
+          say={say}
+        />
+      )}
 
       <Toast toast={toast} />
     </Page>

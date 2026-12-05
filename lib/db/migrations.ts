@@ -598,4 +598,29 @@ ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS account_id TEXT REFERENCES
 ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS transaction_id TEXT REFERENCES account_transactions (id)
 `,
   },
+  {
+    id: "sales-16-license-charges",
+    sql: `
+CREATE TABLE IF NOT EXISTS license_charges (
+  id             TEXT          PRIMARY KEY,
+  license_id     INTEGER       NOT NULL REFERENCES licenses (id),
+  charge_kind    TEXT          NOT NULL CHECK (charge_kind IN ('instalment', 'yearly_fee', 'one_time')),
+  instalment_no  INTEGER       CHECK (instalment_no IS NULL OR instalment_no > 0),
+  amount         NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  due_at         TIMESTAMPTZ   NOT NULL,
+  paid_at        TIMESTAMPTZ,
+  account_id     TEXT          REFERENCES accounts (id),
+  transaction_id TEXT          REFERENCES account_transactions (id),
+  recorded_by    TEXT          NOT NULL,
+  created_at     TIMESTAMPTZ   NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "sales-17-license-charges-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS license_charges_license_idx
+  ON license_charges (license_id, due_at)
+`,
+  },
 ];
