@@ -507,4 +507,35 @@ CREATE INDEX IF NOT EXISTS expenses_spent_on_idx
   ON expenses (spent_on)
 `,
   },
+  {
+    id: "finance-04-accounts",
+    sql: `
+CREATE TABLE IF NOT EXISTS accounts (
+  id         TEXT        PRIMARY KEY,
+  name       TEXT        NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "finance-05-account-transactions",
+    sql: `
+CREATE TABLE IF NOT EXISTS account_transactions (
+  id          TEXT          PRIMARY KEY,
+  account_id  TEXT          NOT NULL REFERENCES accounts (id),
+  amount      NUMERIC(14,2) NOT NULL CHECK (amount <> 0),
+  description TEXT          NOT NULL,
+  occurred_on DATE          NOT NULL,
+  recorded_by TEXT          NOT NULL,
+  created_at  TIMESTAMPTZ   NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "finance-06-account-transactions-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS account_transactions_account_idx
+  ON account_transactions (account_id, occurred_on)
+`,
+  },
 ];
