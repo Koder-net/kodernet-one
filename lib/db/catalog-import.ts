@@ -3,29 +3,15 @@ import { randomUUID } from "node:crypto";
 import { planImport, type ImportPlan, type StoredItem } from "../catalog/import-plan.ts";
 import type { CatalogItem, ImportIssue } from "../catalog/price-import.ts";
 import { toDbNumeric } from "../money.ts";
+import { inTransaction, type QueryClient } from "./transaction.ts";
 
-export type QueryClient = {
-  query(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
-};
+export type { QueryClient };
 
 // Any fixed number: it stops two imports from writing at the same time.
 const LOCK_KEY = 730_002;
 
 const SELECT_ITEMS =
   "SELECT id, code, kind, name, item_condition, description, price FROM catalog_items ORDER BY code";
-
-async function inTransaction<T>(client: QueryClient, begin: string, work: () => Promise<T>): Promise<T> {
-  await client.query(begin);
-  try {
-    const result = await work();
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    // A broken connection cannot roll back, and PostgreSQL then does it itself.
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  }
-}
 
 async function storedItems(client: QueryClient): Promise<StoredItem[]> {
   return (await client.query(SELECT_ITEMS)).rows as StoredItem[];

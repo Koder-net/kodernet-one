@@ -351,4 +351,35 @@ ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMPT
 ALTER TABLE admin_audit ADD COLUMN IF NOT EXISTS actor_id TEXT
 `,
   },
+  {
+    id: "hardware-01-suppliers",
+    sql: `
+CREATE TABLE IF NOT EXISTS suppliers (
+  id         TEXT        PRIMARY KEY,
+  name       TEXT        NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "hardware-02-supplier-prices",
+    sql: `
+CREATE TABLE IF NOT EXISTS supplier_prices (
+  id          TEXT          PRIMARY KEY,
+  supplier_id TEXT          NOT NULL REFERENCES suppliers (id),
+  item_id     TEXT          NOT NULL REFERENCES catalog_items (id),
+  price       NUMERIC(14,2) NOT NULL CHECK (price > 0),
+  priced_on   DATE          NOT NULL,
+  recorded_by TEXT          NOT NULL,
+  created_at  TIMESTAMPTZ   NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "hardware-03-supplier-prices-item-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS supplier_prices_item_idx
+  ON supplier_prices (item_id, supplier_id, priced_on)
+`,
+  },
 ];
