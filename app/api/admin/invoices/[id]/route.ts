@@ -12,7 +12,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!(await isAuthorized(req))) return unauthorized()
   const { id } = await ctx.params
 
-  const [invoice] = await sql`SELECT id, number, customer_name, issued_at FROM invoices WHERE id = ${id}`
+  const [invoice] = await sql`
+    SELECT id, number, customer_name, issued_at, voided_by, voided_at, void_reason
+    FROM invoices WHERE id = ${id}
+  `
   if (!invoice) return fail('There is no such invoice', 404)
 
   const lines = await sql`
@@ -21,7 +24,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   `
   // The date as text: the driver would shift a DATE into the server's time zone.
   const payments = await sql`
-    SELECT id, amount, method, paid_on::text AS paid_on, created_at
+    SELECT id, amount, method, paid_on::text AS paid_on, created_at,
+           reversed_by, reversed_at, reversal_reason
     FROM invoice_payments WHERE invoice_id = ${id} ORDER BY paid_on, created_at
   `
   return ok({ invoice, lines, payments })

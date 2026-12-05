@@ -63,3 +63,12 @@ CREATE TABLE IF NOT EXISTS invoice_payments (
 
 CREATE INDEX IF NOT EXISTS invoice_payments_invoice_idx
   ON invoice_payments (invoice_id);
+
+-- Logged void and payment reversal columns (S4); rows are never deleted.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS voided_by TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS void_reason TEXT;
+
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS reversed_by TEXT;
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS reversed_at TIMESTAMPTZ;
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS reversal_reason TEXT;

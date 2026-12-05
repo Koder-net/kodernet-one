@@ -480,13 +480,13 @@ CLAUDE.md            imports AGENTS.md, for Claude Code
 README.md            app readme (F17)
 proxy.ts             redirects browsers away from admin pages; not security (F19)
 app/
-  (admin)/           admin pages: fleet, installations, licences, logs, commands (F19), catalog (F15), staff (F8)
+  (admin)/           admin pages: fleet, installations, licences, logs, commands (F19), catalog (F15), staff (F8), suppliers (HW5), invoices (S4), expenses, accounts (FN5)
   login/             sign-in page: staff, or the admin secret (F19, F9)
   api/
     register, activate, validate, heartbeat, logs, commands/ack   POS-facing, frozen (5.3)
     admin/*, keys/*, installations, setup                         admin-facing, check the caller
       admin/catalog, admin/staff                                   F14, F15, F8
-      admin/suppliers, admin/invoices, admin/expenses, admin/accounts   HW1, S1, FN1, FN2 (no pages yet)
+      admin/suppliers, admin/invoices, admin/expenses, admin/accounts   HW1/HW5, S1/S4, FN1/FN2/FN5
 components/          shared UI pieces
 lib/
   money.ts           PURE: cents, parsing, formatting, rounding (F18)
@@ -580,6 +580,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | F23 | done | antigravity-2026-12-05-a | 2026-12-05 13:21 | `lib/format.ts`, `app/(admin)/page.tsx`, `app/(admin)/installations/[machineId]/page.tsx`, `tests/format.test.ts`, `AGENTS.md` | `npm run check` (147 tests, 0 lint errors, 0 lint warnings, tsc exit 0) and `npm run build`: exit 0. | Updated `fmtDate` and `fmtDateTime` to `timeZone: 'Asia/Colombo'`, delegated `fmtColombo` to `fmtDateTime`, added `fmtShortDay` for chart day labels, and added Colombo-boundary unit tests. Also marked `F24` `done` and recorded `Q12`/`Q13` (`Answered`, keeping `KN-2026-0001`). Marked `done` at the owner's request. |
 | HW5 | done | antigravity-2026-12-05-a | 2026-12-05 13:27 | `app/(admin)/suppliers/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `AGENTS.md` | `npm run check` (147 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build`: exit 0 (`/suppliers` prerendered). | Added `/suppliers` admin page (directory, hardware item selector, dated supplier price history, add supplier & record price modals) on HW1 APIs, wired into `Shell.tsx` and `proxy.ts`. Marked `done` under owner's standing permission. |
 | FN5 | ready | antigravity-2026-12-05-a | 2026-12-05 13:29 | `app/(admin)/expenses/page.tsx`, `app/(admin)/accounts/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `AGENTS.md` | `npm run check` (147 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build`: exit 0 (`/expenses` and `/accounts` prerendered). | Built `/expenses` (categories, drafts, edit, approve, reverse) and `/accounts` (balances, append-only deposits/withdrawals) on FN1/FN2 APIs; accounts remain manual until Q15 is decided. Committed on `main`. |
+| S4 | ready | antigravity-2026-12-05-a | 2026-12-05 13:33 | `db/sales.sql`, `lib/db/{migrations,invoices}.ts`, `lib/sales/invoice.ts`, `app/api/admin/invoices/`, `app/(admin)/invoices/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `tests/invoice.test.ts`, `AGENTS.md` | `npm run check` (150 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build` (47 routes): exit 0. `POST /api/setup` on `kodernetone`: run 1 applied 6 (`sales-08`..`sales-13`), run 2 applied `[]`. Rolled-back DB tx test (`issueInvoice`→`addPayment`→`reversePayment`→`voidInvoice`) passed; `/invoices` & APIs returned 401/307 unauth and 200 auth. | Built `/invoices` (no tax, D12 open) and logged void/payment-reversal endpoints (`POST /api/admin/invoices/[id]/void` and `.../payments/[paymentId]/reverse`). Active payments must be reversed before voiding; voided invoices keep their gap-free number. Committed on `main`. |
 
 ### 11.2 Archive
 
@@ -637,6 +638,7 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - Row menus render through a portal with fixed position, because the table wrapper's `overflow` clips anything inside it. They close on scroll and resize (F24).
 - A client page that reads the pathname still needs a `Suspense` boundary under `cacheComponents`; the shell keeps it in `ActiveFrame` (F24).
 - `fmtDate`, `fmtDateTime`, `fmtShortDay`, and `fmtColombo` in `lib/format.ts` all format in `Asia/Colombo` and return `—` on invalid/empty dates; `fmtColombo` delegates to `fmtDateTime` (F23).
+- Voiding an invoice preserves its gap-free `KN` number and requires all active payments to be reversed first; reversed payments remain in `invoice_payments` with `reversed_at IS NOT NULL` and are excluded from `paid` and `balance` sums (S4).
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

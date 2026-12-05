@@ -1,6 +1,7 @@
 // Invoices and payments (S1). Pure module. No tax: D12 is open.
 import { asRecord, colomboDate, readAmount, readDate, readQuantity, readText, type Parsed } from "../input.ts";
 import type { Cents } from "../money.ts";
+import type { Actor } from "../staff.ts";
 
 /** The prefix of D25 (proposed). Changing it affects only invoices issued afterwards. */
 export const INVOICE_PREFIX = "KN";
@@ -64,4 +65,13 @@ export function parsePayment(body: unknown, now: Date): Parsed<NewPayment> {
   if (!paidOn.ok) return paidOn;
   if (paidOn.value > today) return { ok: false, reason: "The payment date is in the future" };
   return { ok: true, value: { amountCents: amount.value, method: method.value, paidOn: paidOn.value } };
+}
+
+export function parseReason(body: unknown): Parsed<string> {
+  return readText(asRecord(body).reason, "The reason", 500);
+}
+
+/** Voiding an invoice or reversing a payment follows FN1's owner/admin rule (Q12). */
+export function mayVoidOrReverse(actor: Actor): boolean {
+  return actor.role !== "staff";
 }

@@ -470,6 +470,42 @@ CREATE INDEX IF NOT EXISTS invoice_payments_invoice_idx
 `,
   },
   {
+    id: "sales-08-invoices-voided-by",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS voided_by TEXT
+`,
+  },
+  {
+    id: "sales-09-invoices-voided-at",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ
+`,
+  },
+  {
+    id: "sales-10-invoices-void-reason",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS void_reason TEXT
+`,
+  },
+  {
+    id: "sales-11-invoice-payments-reversed-by",
+    sql: `
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS reversed_by TEXT
+`,
+  },
+  {
+    id: "sales-12-invoice-payments-reversed-at",
+    sql: `
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS reversed_at TIMESTAMPTZ
+`,
+  },
+  {
+    id: "sales-13-invoice-payments-reversal-reason",
+    sql: `
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS reversal_reason TEXT
+`,
+  },
+  {
     id: "finance-01-expense-categories",
     sql: `
 CREATE TABLE IF NOT EXISTS expense_categories (

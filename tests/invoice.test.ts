@@ -1,8 +1,16 @@
 // S1: invoice numbers, input, and the transactions that store them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatInvoiceNumber, invoiceTotal, invoiceYear, parseNewInvoice, parsePayment } from "../lib/sales/invoice.ts";
-import { addPayment, issueInvoice } from "../lib/db/invoices.ts";
+import {
+  formatInvoiceNumber,
+  invoiceTotal,
+  invoiceYear,
+  mayVoidOrReverse,
+  parseNewInvoice,
+  parsePayment,
+  parseReason,
+} from "../lib/sales/invoice.ts";
+import { addPayment, issueInvoice, reversePayment, voidInvoice } from "../lib/db/invoices.ts";
 import type { QueryClient } from "../lib/db/transaction.ts";
 
 const NOW = new Date("2026-12-05T06:00:00Z");
@@ -93,4 +101,80 @@ test("a payment may not be more than is still owed", async () => {
 
   assert.deepEqual(await pay(25000), { ok: true, stored: true });
   assert.deepEqual(await pay(25001), { ok: false, stored: false });
+});
+
+test("parseReason and mayVoidOrReverse enforce reason text and owner/admin role", () => {
+  assert.equal(parseReason({ reason: "  Entered twice  " }).ok, true);
+  assert.equal(parseReason({ reason: "   " }).ok, false);
+  assert.equal(parseReason(null).ok, false);
+
+  assert.equal(mayVoidOrReverse({ id: "u1", role: "owner" }), true);
+  assert.equal(mayVoidOrReverse({ id: "u2", role: "admin" }), true);
+  assert.equal(mayVoidOrReverse({ id: "break-glass", role: "break-glass" }), true);
+  assert.equal(mayVoidOrReverse({ id: "u3", role: "staff" }), false);
+});
+
+test("voided invoices reject payments and double-voiding; active payments must be reversed first", async () => {
+  const voidedDb = fakeClient((text) =>
+    text.includes("FOR UPDATE") ? [{ id: "i1", voided_at: "2026-12-05T10:00:00Z" }] : [],
+  );
+  const payVoided = await addPayment(
+    voidedDb.client,
+    "i1",
+    { amountCents: BigInt(100), method: "cash", paidOn: "2026-12-05" },
+    "a1",
+  );
+  assert.deepEqual(payVoided, { ok: false, status: 409, reason: "A voided invoice cannot take a payment" });
+
+  const activePaidDb = fakeClient((text) => {
+    if (text.includes("FOR UPDATE")) return [{ id: "i1", voided_at: null }];
+    if (text.includes("active_payments")) return [{ active_payments: 1 }];
+    return [];
+  });
+  const voidPaid = await voidInvoice(activePaidDb.client, "i1", "mistake", "a1");
+  assert.deepEqual(voidPaid, {
+    ok: false,
+    status: 409,
+    reason: "Reverse all active payments before voiding this invoice",
+  });
+
+  const cleanDb = fakeClient((text) => {
+    if (text.includes("FOR UPDATE")) return [{ id: "i1", voided_at: null }];
+    if (text.includes("active_payments")) return [{ active_payments: 0 }];
+    return [];
+  });
+  const voidOk = await voidInvoice(cleanDb.client, "i1", "customer cancelled", "a1");
+  assert.deepEqual(voidOk, { ok: true });
+  assert.equal(cleanDb.calls.at(-1)?.text, "COMMIT");
+});
+
+test("reversePayment reverses once and refuses missing or already-reversed payments", async () => {
+  const okDb = fakeClient((text) => {
+    if (text.includes("FOR UPDATE")) return [{ id: "i1", voided_at: null }];
+    if (text.includes("UPDATE invoice_payments")) return [{ id: "p1" }];
+    return [];
+  });
+  assert.deepEqual(await reversePayment(okDb.client, "i1", "p1", "wrong amount", "a1"), { ok: true });
+
+  const alreadyReversedDb = fakeClient((text) => {
+    if (text.includes("FOR UPDATE")) return [{ id: "i1", voided_at: null }];
+    if (text.includes("UPDATE invoice_payments")) return [];
+    if (text.includes("FROM invoice_payments")) return [{ reversed_at: "2026-12-05T10:00:00Z" }];
+    return [];
+  });
+  assert.deepEqual(await reversePayment(alreadyReversedDb.client, "i1", "p1", "again", "a1"), {
+    ok: false,
+    status: 409,
+    reason: "This payment is already reversed",
+  });
+
+  const missingPaymentDb = fakeClient((text) => {
+    if (text.includes("FOR UPDATE")) return [{ id: "i1", voided_at: null }];
+    return [];
+  });
+  assert.deepEqual(await reversePayment(missingPaymentDb.client, "i1", "missing", "typo", "a1"), {
+    ok: false,
+    status: 404,
+    reason: "There is no such payment on this invoice",
+  });
 });

@@ -15,11 +15,13 @@ export async function GET(req: NextRequest) {
   if (!(await isAuthorized(req))) return unauthorized()
 
   const invoices = await sql`
-    SELECT id, number, customer_name, issued_at, total, paid, (total - paid)::numeric(14,2) AS balance
+    SELECT id, number, customer_name, issued_at, voided_by, voided_at, void_reason, total, paid,
+           (CASE WHEN voided_at IS NOT NULL THEN 0 ELSE total - paid END)::numeric(14,2) AS balance
     FROM (
       SELECT i.id, i.number, i.customer_name, i.issued_at, i.year, i.seq,
+             i.voided_by, i.voided_at, i.void_reason,
         (SELECT COALESCE(SUM(l.unit_price * l.quantity), 0) FROM invoice_lines l WHERE l.invoice_id = i.id)::numeric(14,2) AS total,
-        (SELECT COALESCE(SUM(p.amount), 0) FROM invoice_payments p WHERE p.invoice_id = i.id)::numeric(14,2) AS paid
+        (SELECT COALESCE(SUM(p.amount), 0) FROM invoice_payments p WHERE p.invoice_id = i.id AND p.reversed_at IS NULL)::numeric(14,2) AS paid
       FROM invoices i
     ) AS found
     ORDER BY year DESC, seq DESC

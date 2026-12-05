@@ -8,6 +8,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import {
   BookOpen,
   Ellipsis,
+  FileText,
   KeyRound,
   Landmark,
   LayoutDashboard,
@@ -50,6 +51,7 @@ const NAV_GROUPS: { id: string; label: string; items: NavItem[] }[] = [
     items: [
       { href: '/catalog', label: 'Catalog', icon: BookOpen },
       { href: '/suppliers', label: 'Suppliers', icon: Truck },
+      { href: '/invoices', label: 'Invoices', icon: FileText },
       { href: '/expenses', label: 'Expenses', icon: Receipt },
       { href: '/accounts', label: 'Accounts', icon: Landmark },
       { href: '/staff', label: 'Staff', icon: Users },
