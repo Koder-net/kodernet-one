@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { usePolling } from '@/components/hooks'
+import { Megaphone, TerminalSquare } from 'lucide-react'
 import {
   Card,
   Badge,
@@ -10,9 +11,17 @@ import {
   Input,
   Select,
   Modal,
-  Spinner,
+  RowsLoading,
   EmptyState,
   adminFetch,
+  Page,
+  PageHeader,
+  ErrorState,
+  Segmented,
+  Field,
+  Toast,
+  useToast,
+  tableCls,
 } from '@/components/ui'
 import { fmtRelative } from '@/lib/format.ts'
 
@@ -31,17 +40,20 @@ interface CommandRow {
 }
 
 const STATUS_STYLE: Record<string, string> = {
-  pending: 'text-yellow-300 bg-yellow-500/15 ring-1 ring-yellow-500/30',
-  delivered: 'text-blue-300 bg-blue-500/15 ring-1 ring-blue-500/30',
-  acked: 'text-green-300 bg-green-500/15 ring-1 ring-green-500/30',
-  failed: 'text-red-300 bg-red-500/15 ring-1 ring-red-500/30',
+  pending: 'text-warn bg-warn/12 ring-1 ring-warn/25',
+  delivered: 'text-info bg-info/12 ring-1 ring-info/25',
+  acked: 'text-ok bg-ok/12 ring-1 ring-ok/25',
+  failed: 'text-bad bg-bad/12 ring-1 ring-bad/25',
 }
 
+type StatusFilter = 'all' | 'pending' | 'delivered' | 'acked' | 'failed'
+
 export default function CommandsPage() {
-  const [status, setStatus] = useState('all')
+  const [status, setStatus] = useState<StatusFilter>('all')
+  const [toast, say] = useToast()
   const { data, loading, error, reload } = usePolling<{ commands: CommandRow[] }>(
     `/api/admin/commands${status === 'all' ? '' : `?status=${status}`}`,
-    15_000
+    15_000,
   )
 
   const [broadcastOpen, setBroadcastOpen] = useState(false)
@@ -65,117 +77,142 @@ export default function CommandsPage() {
       setBroadcastOpen(false)
       setTitle('')
       setBody('')
+      say('Message queued for every installation')
       reload()
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Broadcast failed')
+      say(e instanceof Error ? e.message : 'Broadcast failed')
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Commands</h1>
-          <p className="text-sm text-gray-500">Remote actions queued across the fleet</p>
-        </div>
-        <div className="flex gap-2">
-          <Select value={status} onChange={setStatus}>
-            <option value="all">All statuses</option>
-            <option value="pending">Pending</option>
-            <option value="delivered">Delivered</option>
-            <option value="acked">Acknowledged</option>
-            <option value="failed">Failed</option>
-          </Select>
-          <Button onClick={() => setBroadcastOpen(true)}>📢 Broadcast Message</Button>
-        </div>
-      </div>
+    <Page>
+      <PageHeader title="Commands" sub="Remote actions queued across the fleet. Refreshes every 15 seconds.">
+        <Button icon={Megaphone} onClick={() => setBroadcastOpen(true)}>
+          Broadcast message
+        </Button>
+      </PageHeader>
 
-      {error && <p className="text-red-400 text-sm">{error}</p>}
+      <Segmented
+        id="cmd-status"
+        label="Filter by status"
+        value={status}
+        onChange={setStatus}
+        options={[
+          { id: 'all', label: 'All' },
+          { id: 'pending', label: 'Pending' },
+          { id: 'delivered', label: 'Delivered' },
+          { id: 'acked', label: 'Acknowledged' },
+          { id: 'failed', label: 'Failed' },
+        ]}
+      />
+
+      {error && <ErrorState message={error} onRetry={reload} />}
 
       <Card className="overflow-hidden">
         {loading && !data ? (
-          <Spinner />
+          <div className="p-5">
+            <RowsLoading rows={6} />
+          </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-gray-400 text-xs uppercase tracking-wide border-b border-gray-800">
-                    <th className="text-left px-5 py-3">Type</th>
-                    <th className="text-left px-5 py-3">Device</th>
-                    <th className="text-left px-5 py-3">Status</th>
-                    <th className="text-left px-5 py-3">Payload</th>
-                    <th className="text-left px-5 py-3">Created</th>
-                    <th className="text-left px-5 py-3">Acked</th>
-                    <th className="text-left px-5 py-3">Result</th>
+            <div className={tableCls.wrap}>
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Type</th>
+                    <th className={tableCls.th}>Device</th>
+                    <th className={tableCls.th}>Status</th>
+                    <th className={tableCls.th}>Payload</th>
+                    <th className={tableCls.th}>Created</th>
+                    <th className={tableCls.th}>Acked</th>
+                    <th className={tableCls.th}>Result</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(data?.commands ?? []).map((c) => (
-                    <tr key={c.id} className="border-b border-gray-800/70 hover:bg-gray-800/40">
-                      <td className="px-5 py-3 font-mono text-xs text-gray-200">{c.type}</td>
-                      <td className="px-5 py-3 text-xs">
-                        <Link href={`/installations/${c.machine_id}`} className="text-gray-300 hover:text-blue-400">
+                    <tr key={c.id} className={tableCls.row}>
+                      <td className="px-5 py-3.5">
+                        <span className="rounded-md bg-surface px-1.5 py-0.5 font-mono text-xs text-foreground">
+                          {c.type}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5 text-xs">
+                        <Link href={`/installations/${c.machine_id}`} className="text-foreground hover:text-accent">
                           {c.nickname ?? c.hostname ?? `${c.machine_id.slice(0, 10)}…`}
                         </Link>
                       </td>
-                      <td className="px-5 py-3">
+                      <td className="px-5 py-3.5">
                         <Badge className={STATUS_STYLE[c.status] ?? ''}>{c.status}</Badge>
                       </td>
-                      <td className="px-5 py-3 text-gray-500 text-xs font-mono max-w-48 truncate">
-                        {c.payload ? JSON.stringify(c.payload) : '—'}
+                      <td
+                        className="px-5 py-3.5 text-muted-foreground text-xs font-mono max-w-48 truncate"
+                        title={c.payload ? JSON.stringify(c.payload) : undefined}
+                      >
+                        {c.payload ? JSON.stringify(c.payload) : '-'}
                       </td>
-                      <td className="px-5 py-3 text-gray-500 text-xs">{fmtRelative(c.created_at)}</td>
-                      <td className="px-5 py-3 text-gray-500 text-xs">{fmtRelative(c.acked_at)}</td>
-                      <td className="px-5 py-3 text-gray-400 text-xs max-w-48 truncate">{c.result ?? '—'}</td>
+                      <td className="px-5 py-3.5 text-muted-foreground text-xs whitespace-nowrap">
+                        {fmtRelative(c.created_at)}
+                      </td>
+                      <td className="px-5 py-3.5 text-muted-foreground text-xs whitespace-nowrap">
+                        {fmtRelative(c.acked_at)}
+                      </td>
+                      <td
+                        className="px-5 py-3.5 text-muted-foreground text-xs max-w-48 truncate"
+                        title={c.result ?? undefined}
+                      >
+                        {c.result ?? '-'}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            {(data?.commands.length ?? 0) === 0 && <EmptyState>No commands yet.</EmptyState>}
+            {(data?.commands.length ?? 0) === 0 && (
+              <EmptyState icon={TerminalSquare}>
+                No commands yet. Send one from a device page, or broadcast a message.
+              </EmptyState>
+            )}
           </>
         )}
       </Card>
 
       <Modal open={broadcastOpen} onClose={() => setBroadcastOpen(false)} title="Broadcast to all installations">
         <div className="space-y-4">
-          <p className="text-sm text-gray-400">
+          <p className="text-sm text-muted-foreground">
             This queues a popup message for every registered device. Each shows it on its next heartbeat.
           </p>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Title</label>
-            <Input value={title} onChange={setTitle} placeholder="Notice from KODERNET" className="w-full" />
-          </div>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Message</label>
+          <Field label="Title">
+            <Input value={title} onChange={setTitle} placeholder="Notice from Kodernet" />
+          </Field>
+          <Field label="Message">
             <textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
               rows={4}
-              className="w-full bg-gray-800 text-white rounded-lg px-3 py-2 text-sm outline-none ring-1 ring-gray-700 focus:ring-2 focus:ring-blue-500"
+              className="w-full resize-none rounded-xl bg-field px-3 py-2.5 text-sm leading-relaxed text-foreground outline-none ring-1 ring-inset ring-border focus:ring-2 focus:ring-ring"
             />
-          </div>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Severity</label>
-            <Select value={severity} onChange={setSeverity} className="w-full">
+          </Field>
+          <Field label="Severity">
+            <Select value={severity} onChange={setSeverity}>
               <option value="info">Info</option>
               <option value="warning">Warning</option>
               <option value="critical">Critical</option>
             </Select>
-          </div>
+          </Field>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setBroadcastOpen(false)}>
               Cancel
             </Button>
             <Button onClick={broadcast} disabled={busy || !body.trim()}>
-              Send to Everyone
+              Send to everyone
             </Button>
           </div>
         </div>
       </Modal>
-    </div>
+
+      <Toast toast={toast} />
+    </Page>
   )
 }

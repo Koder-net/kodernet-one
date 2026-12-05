@@ -2,7 +2,27 @@
 
 import { useState } from 'react'
 import { usePolling } from '@/components/hooks'
-import { Card, Badge, Button, Input, Select, Modal, Spinner, EmptyState, adminFetch } from '@/components/ui'
+import { Copy, UserPlus, Users } from 'lucide-react'
+import {
+  Card,
+  Badge,
+  Button,
+  Input,
+  Select,
+  Modal,
+  Spinner,
+  EmptyState,
+  adminFetch,
+  Page,
+  PageHeader,
+  ErrorState,
+  Field,
+  RowMenu,
+  Toast,
+  useToast,
+  copyText,
+  tableCls,
+} from '@/components/ui'
 import { fmtColombo } from '@/lib/format.ts'
 import { MIN_PASSWORD, ROLES } from '@/lib/staff.ts'
 
@@ -13,6 +33,24 @@ interface Staff {
   role: string
   disabled_at: string | null
   created_at: string
+}
+
+const TINTS = ['#cdeccf', '#e3eec9', '#cfe3dc', '#f5dfb5', '#d8e4f5', '#e5d3f5']
+
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('')
+}
+
+/** A stable tint per account, so the same person keeps the same colour. */
+function tintFor(id: string): string {
+  let h = 0
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return TINTS[h % TINTS.length]
 }
 
 const EMPTY = { username: '', name: '', role: 'staff', password: '' }
@@ -29,7 +67,7 @@ export default function StaffPage() {
   const [form, setForm] = useState(EMPTY)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
+  const [toast, say] = useToast()
   const [formError, setFormError] = useState('')
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null)
   const [resetting, setResetting] = useState<Staff | null>(null)
@@ -45,7 +83,7 @@ export default function StaffPage() {
       setEnrolment({ ...created, username: form.username.trim().toLowerCase() })
       setOpen(false)
       setForm(EMPTY)
-      setMsg('Account created')
+      say('Account created')
       reload()
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'Could not create the account')
@@ -76,135 +114,222 @@ export default function StaffPage() {
   const setDisabled = async (person: Staff, disabled: boolean) => {
     if (disabled && !confirm(`Disable ${person.username}? They will not be able to sign in.`)) return
     setBusy(true)
-    setMsg('')
     try {
       await adminFetch(`/api/admin/staff/${person.id}`, { method: 'PATCH', body: JSON.stringify({ disabled }) })
+      say(disabled ? `${person.username} disabled` : `${person.username} enabled`)
       reload()
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Action failed')
+      say(e instanceof Error ? e.message : 'Action failed')
     } finally {
       setBusy(false)
     }
   }
 
   if (loading && !data) return <Spinner />
-  if (error) return <p className="text-red-400">{error}</p>
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />
 
   const staff = data?.staff ?? []
+  const active = staff.filter((p) => !p.disabled_at).length
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Staff</h1>
-          <p className="text-sm text-gray-500">{staff.length} accounts</p>
-        </div>
-        <Button onClick={() => { setOpen(true); setFormError('') }}>+ Add Account</Button>
-      </div>
-
-      {msg && (
-        <Card className="p-3 px-4">
-          <p className="text-sm text-gray-300">{msg}</p>
-        </Card>
-      )}
+    <Page>
+      <PageHeader
+        title="Staff"
+        sub={`${staff.length} accounts, ${active} active. Sign in needs a password and an authenticator code.`}
+      >
+        <Button
+          icon={UserPlus}
+          onClick={() => {
+            setOpen(true)
+            setFormError('')
+          }}
+        >
+          Add account
+        </Button>
+      </PageHeader>
 
       <Card className="overflow-hidden">
         {staff.length === 0 ? (
-          <EmptyState>No staff accounts yet.</EmptyState>
+          <EmptyState icon={Users}>No staff accounts yet. Add the first one with the button above.</EmptyState>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-gray-400 text-xs uppercase tracking-wide border-b border-gray-800">
-                <th className="text-left px-5 py-3">Username</th>
-                <th className="text-left px-5 py-3">Name</th>
-                <th className="text-left px-5 py-3">Role</th>
-                <th className="text-left px-5 py-3">Status</th>
-                <th className="text-left px-5 py-3">Created</th>
-                <th className="px-5 py-3"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {staff.map((person) => (
-                <tr key={person.id} className="border-b border-gray-800/70">
-                  <td className="px-5 py-3 font-mono text-xs">{person.username}</td>
-                  <td className="px-5 py-3 text-gray-300">{person.name}</td>
-                  <td className="px-5 py-3 text-gray-400">{person.role}</td>
-                  <td className="px-5 py-3">
-                    {person.disabled_at ? (
-                      <Badge className="text-red-300 bg-red-500/15 ring-1 ring-red-500/30">Disabled</Badge>
-                    ) : (
-                      <Badge className="text-green-300 bg-green-500/15 ring-1 ring-green-500/30">Active</Badge>
-                    )}
-                  </td>
-                  <td className="px-5 py-3 text-xs text-gray-500">{fmtColombo(person.created_at)}</td>
-                  <td className="px-5 py-3 text-right">
-                    <Button variant="ghost" onClick={() => { setResetting(person); setNewPassword(''); setFormError('') }}>
-                      Reset sign in
-                    </Button>
-                    <Button variant="ghost" disabled={busy} onClick={() => setDisabled(person, !person.disabled_at)}>
-                      {person.disabled_at ? 'Enable' : 'Disable'}
-                    </Button>
-                  </td>
+          <div className={tableCls.wrap}>
+            <table className={tableCls.table}>
+              <thead className={tableCls.head}>
+                <tr>
+                  <th className={tableCls.th}>Person</th>
+                  <th className={tableCls.th}>Role</th>
+                  <th className={tableCls.th}>Status</th>
+                  <th className={tableCls.th}>Created</th>
+                  <th className={tableCls.th}>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {staff.map((person) => (
+                  <tr key={person.id} className={tableCls.row}>
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-3">
+                        <span
+                          aria-hidden="true"
+                          className={`grid h-10 w-10 flex-none place-items-center rounded-full text-[13px] font-semibold text-[rgb(19_26_21/0.78)] ${person.disabled_at ? 'opacity-50' : ''}`}
+                          style={{ background: tintFor(person.id) }}
+                        >
+                          {initials(person.name || person.username)}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-medium text-foreground">{person.name}</span>
+                          <span className="block font-mono text-xs text-muted-foreground">{person.username}</span>
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-5 py-3">
+                      <Badge className="bg-accent-soft text-accent capitalize">{person.role}</Badge>
+                    </td>
+                    <td className="px-5 py-3">
+                      {person.disabled_at ? (
+                        <Badge className="text-bad bg-bad/12">Disabled</Badge>
+                      ) : (
+                        <Badge className="text-ok bg-ok/12">Active</Badge>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                      {fmtColombo(person.created_at)}
+                    </td>
+                    <td className="px-3 py-3 text-right">
+                      <RowMenu
+                        label={`Actions for ${person.username}`}
+                        actions={[
+                          {
+                            label: 'Reset sign in',
+                            onSelect: () => {
+                              setResetting(person)
+                              setNewPassword('')
+                              setFormError('')
+                            },
+                          },
+                          {
+                            label: person.disabled_at ? 'Enable account' : 'Disable account',
+                            tone: person.disabled_at ? 'ok' : 'bad',
+                            disabled: busy,
+                            onSelect: () => setDisabled(person, !person.disabled_at),
+                          },
+                        ]}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Add a staff account">
-        <div className="space-y-3">
-          <Input value={form.username} onChange={set('username')} placeholder="Username" className="w-full" autoFocus />
-          <Input value={form.name} onChange={set('name')} placeholder="Name" className="w-full" />
-          <Select value={form.role} onChange={set('role')} className="w-full">
-            {ROLES.map((role) => (
-              <option key={role} value={role}>{role}</option>
-            ))}
-          </Select>
-          <Input
-            type="password"
-            value={form.password}
-            onChange={set('password')}
-            placeholder={`Password (at least ${MIN_PASSWORD} characters)`}
-            className="w-full"
-          />
-          {formError && <p className="text-sm text-red-400">{formError}</p>}
-          <Button onClick={create} disabled={busy}>
-            {busy ? 'Creating…' : 'Create account'}
-          </Button>
-        </div>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void create()
+          }}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Username">
+              <Input value={form.username} onChange={set('username')} />
+            </Field>
+            <Field label="Name">
+              <Input value={form.name} onChange={set('name')} />
+            </Field>
+          </div>
+          <Field label="Role">
+            <Select value={form.role} onChange={set('role')}>
+              {ROLES.map((role) => (
+                <option key={role} value={role}>
+                  {role}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Password" hint={`At least ${MIN_PASSWORD} characters`}>
+            <Input type="password" value={form.password} onChange={set('password')} />
+          </Field>
+          {formError && (
+            <p role="alert" className="text-sm text-bad">
+              {formError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? 'Creating…' : 'Create account'}
+            </Button>
+          </div>
+        </form>
       </Modal>
 
-      <Modal open={resetting !== null} onClose={() => setResetting(null)} title={`Reset sign in for ${resetting?.username}`}>
-        <div className="space-y-3">
-          <p className="text-sm text-gray-400">Sets a new password and a new code secret, and ends open sessions.</p>
-          <Input
-            type="password"
-            value={newPassword}
-            onChange={setNewPassword}
-            placeholder={`New password (at least ${MIN_PASSWORD} characters)`}
-            className="w-full"
-          />
-          {formError && <p className="text-sm text-red-400">{formError}</p>}
-          <Button onClick={resetSignIn} disabled={busy}>
-            {busy ? 'Resetting…' : 'Reset sign in'}
-          </Button>
-        </div>
+      <Modal
+        open={resetting !== null}
+        onClose={() => setResetting(null)}
+        title={`Reset sign in for ${resetting?.username}`}
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void resetSignIn()
+          }}
+        >
+          <p className="text-sm text-muted-foreground">
+            Sets a new password and a new code secret, and ends open sessions.
+          </p>
+          <Field label="New password" hint={`At least ${MIN_PASSWORD} characters`}>
+            <Input type="password" value={newPassword} onChange={setNewPassword} />
+          </Field>
+          {formError && (
+            <p role="alert" className="text-sm text-bad">
+              {formError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setResetting(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? 'Resetting…' : 'Reset sign in'}
+            </Button>
+          </div>
+        </form>
       </Modal>
 
       <Modal open={enrolment !== null} onClose={() => setEnrolment(null)} title="Set up the authenticator app">
         {enrolment && (
           <div className="space-y-3 text-sm">
-            <p className="text-gray-300">
-              Add this key to the authenticator app for <b>{enrolment.username}</b>: choose to enter a setup key,
-              time based. It is shown only now.
+            <p className="text-foreground">
+              Add this key to the authenticator app for <b>{enrolment.username}</b>: choose to enter a setup key, time
+              based. It is shown only now.
             </p>
-            <p className="font-mono break-all select-all bg-gray-800 rounded-lg p-3">{enrolment.totpSecret}</p>
-            <p className="font-mono text-xs break-all select-all text-gray-500">{enrolment.otpauthUri}</p>
-            <Button onClick={() => setEnrolment(null)}>Done</Button>
+            <div className="flex items-center gap-2 rounded-2xl bg-accent-soft p-3">
+              <p className="min-w-0 flex-1 font-mono break-all select-all text-foreground">{enrolment.totpSecret}</p>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={Copy}
+                onClick={() => copyText(enrolment.totpSecret, say, 'Setup key copied')}
+              >
+                Copy
+              </Button>
+            </div>
+            <p className="font-mono text-xs break-all select-all text-muted-foreground">{enrolment.otpauthUri}</p>
+            <div className="flex justify-end">
+              <Button onClick={() => setEnrolment(null)}>Done</Button>
+            </div>
           </div>
         )}
       </Modal>
-    </div>
+
+      <Toast toast={toast} />
+    </Page>
   )
 }

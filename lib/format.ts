@@ -165,15 +165,15 @@ export const TYPE_LABEL: Record<string, string> = {
 }
 
 export const TYPE_STYLE: Record<string, string> = {
-  lifetime: 'text-purple-300 bg-purple-500/15 ring-1 ring-purple-500/30',
-  '1year': 'text-blue-300 bg-blue-500/15 ring-1 ring-blue-500/30',
-  '6month': 'text-cyan-300 bg-cyan-500/15 ring-1 ring-cyan-500/30',
+  lifetime: 'text-violet bg-violet/12 ring-1 ring-violet/25',
+  '1year': 'text-info bg-info/12 ring-1 ring-info/25',
+  '6month': 'text-sky bg-sky/12 ring-1 ring-sky/25',
 }
 
 export const LEVEL_STYLE: Record<string, string> = {
-  critical: 'text-red-300 bg-red-500/15 ring-1 ring-red-500/30',
-  error: 'text-orange-300 bg-orange-500/15 ring-1 ring-orange-500/30',
-  warn: 'text-yellow-300 bg-yellow-500/15 ring-1 ring-yellow-500/30',
-  info: 'text-blue-300 bg-blue-500/15 ring-1 ring-blue-500/30',
-  debug: 'text-gray-400 bg-gray-500/15 ring-1 ring-gray-500/30',
+  critical: 'text-bad bg-bad/12 ring-1 ring-bad/25',
+  error: 'text-alert bg-alert/12 ring-1 ring-alert/25',
+  warn: 'text-warn bg-warn/12 ring-1 ring-warn/25',
+  info: 'text-info bg-info/12 ring-1 ring-info/25',
+  debug: 'text-muted-foreground bg-faint/15 ring-1 ring-faint/30',
 }

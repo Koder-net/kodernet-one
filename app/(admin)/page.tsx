@@ -2,11 +2,13 @@
 
 import Link from 'next/link'
 import { usePolling } from '@/components/hooks'
-import { Card, StatCard, Badge, Spinner } from '@/components/ui'
+import { Activity, AlertTriangle, BellOff, Clock3, KeyRound, Lock, Monitor, Wifi } from 'lucide-react'
+import { Card, CardHeader, StatCard, Badge, Spinner, Page, PageHeader, ErrorState, EmptyState } from '@/components/ui'
 import { AreaTrend, MoneyTrend, BarList, Point, MoneyPoint } from '@/components/Chart'
 import { fromDbNumeric } from '@/lib/money.ts'
 import {
   fmtMoney,
+  fmtCompactRs,
   fmtNumber,
   fmtRelative,
   fmtDate,
@@ -41,14 +43,13 @@ interface Overview {
   recentActions: { action: string; target: string | null; created_at: string }[]
 }
 
-const shortDay = (d: string) =>
-  new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
+const shortDay = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
 
 export default function DashboardPage() {
-  const { data, loading, error } = usePolling<Overview>('/api/admin/overview', 30_000)
+  const { data, loading, error, reload } = usePolling<Overview>('/api/admin/overview', 30_000)
 
   if (loading && !data) return <Spinner />
-  if (error) return <p className="text-red-400">{error}</p>
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />
   if (!data) return null
 
   const revenuePoints: MoneyPoint[] = data.revenueTrend.map((d) => ({
@@ -62,63 +63,94 @@ export default function DashboardPage() {
     value: d.count,
   }))
 
+  const volume: { label: string; value: string; exact?: string; sub?: string }[] = [
+    {
+      label: 'Fleet revenue today',
+      value: fmtCompactRs(fromDbNumeric(data.revenue.fleet_revenue_today)),
+      exact: fmtMoney(data.revenue.fleet_revenue_today),
+      sub: `${fmtNumber(data.revenue.fleet_sales_today)} sales`,
+    },
+    {
+      label: 'Fleet revenue, lifetime',
+      value: fmtCompactRs(fromDbNumeric(data.revenue.fleet_revenue_total)),
+      exact: fmtMoney(data.revenue.fleet_revenue_total),
+    },
+    {
+      label: 'Keys issued',
+      value: fmtNumber(data.licenses.total_keys),
+      sub: `${data.licenses.deactivated} deactivated`,
+    },
+    { label: 'Total database size', value: fmtBytes(data.revenue.fleet_db_mb), sub: 'Across all installs' },
+  ]
+
+  const rowLink =
+    'flex items-center justify-between gap-3 rounded-xl px-2.5 py-2 -mx-2.5 text-sm transition-colors hover:bg-accent-soft'
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Dashboard</h1>
-        <p className="text-sm text-gray-500">Fleet-wide overview · refreshes every 30s</p>
-      </div>
+    <Page>
+      <PageHeader title="Dashboard" sub="The whole fleet at a glance. Refreshes every 30 seconds.">
+        {error && <span className="text-xs text-bad">Last refresh failed</span>}
+      </PageHeader>
 
       {/* Fleet KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard
+          hero
+          icon={Monitor}
           label="Installations"
           value={fmtNumber(data.fleet.total_installs)}
           sub={`${data.fleet.online_now} online now`}
         />
         <StatCard
-          label="Online Now"
+          icon={Wifi}
+          label="Online now"
           value={fmtNumber(data.fleet.online_now)}
-          color="text-green-400"
-          sub={`${data.fleet.offline_48h} quiet >48h`}
+          color="text-ok"
+          sub={`${data.fleet.offline_48h} quiet for over 48h`}
         />
         <StatCard
-          label="Active Licenses"
+          icon={KeyRound}
+          label="Active licenses"
           value={fmtNumber(data.licenses.active)}
-          color="text-blue-400"
-          sub={`${data.licenses.unused} unused · ${data.licenses.expired} expired`}
+          sub={`${data.licenses.unused} unused, ${data.licenses.expired} expired`}
         />
         <StatCard
-          label="Locked Devices"
+          icon={Lock}
+          label="Locked devices"
           value={fmtNumber(data.fleet.locked_count)}
-          color={data.fleet.locked_count > 0 ? 'text-red-400' : 'text-white'}
+          color={data.fleet.locked_count > 0 ? 'text-bad' : 'text-foreground'}
           sub="Remotely disabled"
         />
       </div>
 
-      {/* Fleet business volume */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Fleet Revenue Today"
-          value={fmtMoney(data.revenue.fleet_revenue_today)}
-          sub={`${fmtNumber(data.revenue.fleet_sales_today)} sales`}
-        />
-        <StatCard label="Fleet Revenue (Lifetime)" value={fmtMoney(data.revenue.fleet_revenue_total)} />
-        <StatCard label="Keys Issued" value={fmtNumber(data.licenses.total_keys)} sub={`${data.licenses.deactivated} deactivated`} />
-        <StatCard label="Total DB Size" value={fmtBytes(data.revenue.fleet_db_mb)} sub="Across all installs" />
-      </div>
-
-      {/* Charts */}
-      <div className="grid lg:grid-cols-3 gap-4">
-        <Card className="p-5 lg:col-span-2">
-          <h2 className="font-semibold mb-1">Fleet Revenue</h2>
-          <p className="text-xs text-gray-500 mb-3">Daily total across all installations · last 30 days</p>
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-12">
+        <Card className="p-5 xl:col-span-8">
+          <CardHeader title="Fleet revenue" sub="Daily total across all installations, last 30 days" className="mb-4" />
           <MoneyTrend data={revenuePoints} />
         </Card>
 
-        <Card className="p-5">
-          <h2 className="font-semibold mb-1">App Versions</h2>
-          <p className="text-xs text-gray-500 mb-4">Installations per version</p>
+        <Card className="flex flex-col p-5 xl:col-span-4">
+          <CardHeader title="Business volume" sub="Sales recorded by the fleet" />
+          <dl className="mt-4 grid flex-1 grid-cols-2 gap-3 xl:grid-cols-1 xl:content-between">
+            {volume.map((v) => (
+              <div key={v.label} className="rounded-2xl bg-surface px-4 py-3">
+                <dt className="text-xs text-muted-foreground">{v.label}</dt>
+                <dd className="mt-1 text-xl font-semibold tracking-[-0.02em] tabular-nums" title={v.exact}>
+                  {v.value}
+                </dd>
+                {(v.sub || v.exact) && <dd className="mt-0.5 text-xs text-faint tabular-nums">{v.sub ?? v.exact}</dd>}
+              </div>
+            ))}
+          </dl>
+        </Card>
+
+        <Card className="p-5 xl:col-span-8">
+          <CardHeader title="License activations" sub="New activations per day, last 90 days" className="mb-4" />
+          <AreaTrend data={activationPoints} height={140} format={(v) => fmtNumber(v)} />
+        </Card>
+
+        <Card className="p-5 xl:col-span-4">
+          <CardHeader title="App versions" sub="Installations per version" className="mb-4" />
           <BarList
             data={data.versionSpread.map((v) => ({ label: `v${v.version}`, value: v.count }))}
             format={(v) => fmtNumber(v)}
@@ -126,33 +158,23 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      <Card className="p-5">
-        <h2 className="font-semibold mb-1">License Activations</h2>
-        <p className="text-xs text-gray-500 mb-3">New activations per day · last 90 days</p>
-        <AreaTrend data={activationPoints} height={140} format={(v) => fmtNumber(v)} />
-      </Card>
-
       {/* Needs attention */}
-      <div className="grid lg:grid-cols-3 gap-4">
+      <div className="grid gap-3 sm:gap-4 lg:grid-cols-3">
         <Card className="p-5">
-          <h2 className="font-semibold mb-3">Expiring in 7 Days</h2>
+          <CardHeader title="Expiring in 7 days" className="mb-3" />
           {data.expiringSoon.length === 0 ? (
-            <p className="text-gray-600 text-sm">Nothing expiring soon.</p>
+            <EmptyState icon={Clock3}>Nothing expiring soon.</EmptyState>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-0.5">
               {data.expiringSoon.map((l) => (
-                <Link
-                  key={l.key}
-                  href="/licenses"
-                  className="flex items-center justify-between text-sm hover:bg-gray-800/50 -mx-2 px-2 py-1 rounded"
-                >
+                <Link key={l.key} href="/licenses" className={rowLink}>
                   <div className="min-w-0">
-                    <p className="font-mono text-xs text-blue-300 truncate">{l.key}</p>
-                    <p className="text-gray-500 text-xs truncate">
-                      {l.customer_name ?? 'No customer'} · {TYPE_LABEL[l.type] ?? l.type}
+                    <p className="font-mono text-xs text-accent truncate">{l.key}</p>
+                    <p className="text-muted-foreground text-xs truncate">
+                      {l.customer_name ?? 'No customer'}, {TYPE_LABEL[l.type] ?? l.type}
                     </p>
                   </div>
-                  <span className="text-orange-400 text-xs shrink-0 ml-2">{fmtDate(l.expires_at)}</span>
+                  <span className="text-alert text-xs font-medium shrink-0">{fmtDate(l.expires_at)}</span>
                 </Link>
               ))}
             </div>
@@ -160,21 +182,17 @@ export default function DashboardPage() {
         </Card>
 
         <Card className="p-5">
-          <h2 className="font-semibold mb-3">Gone Quiet (&gt;48h)</h2>
+          <CardHeader title="Gone quiet" sub="No check-in for over 48 hours" className="mb-3" />
           {data.staleDevices.length === 0 ? (
-            <p className="text-gray-600 text-sm">Every device has checked in recently.</p>
+            <EmptyState icon={BellOff}>Every device has checked in recently.</EmptyState>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-0.5">
               {data.staleDevices.map((d) => (
-                <Link
-                  key={d.machine_id}
-                  href={`/installations/${d.machine_id}`}
-                  className="flex items-center justify-between text-sm hover:bg-gray-800/50 -mx-2 px-2 py-1 rounded"
-                >
-                  <span className="text-gray-300 truncate">
+                <Link key={d.machine_id} href={`/installations/${d.machine_id}`} className={rowLink}>
+                  <span className="text-foreground truncate">
                     {d.nickname ?? d.hostname ?? d.machine_id.slice(0, 12)}
                   </span>
-                  <span className="text-gray-500 text-xs shrink-0 ml-2">{fmtRelative(d.last_seen_at)}</span>
+                  <span className="text-muted-foreground text-xs shrink-0">{fmtRelative(d.last_seen_at)}</span>
                 </Link>
               ))}
             </div>
@@ -182,25 +200,25 @@ export default function DashboardPage() {
         </Card>
 
         <Card className="p-5">
-          <h2 className="font-semibold mb-3">Recent Errors</h2>
+          <CardHeader title="Recent errors" className="mb-3" />
           {data.recentErrors.length === 0 ? (
-            <p className="text-gray-600 text-sm">No errors reported.</p>
+            <EmptyState icon={AlertTriangle}>No errors reported.</EmptyState>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-0.5">
               {data.recentErrors.map((l) => (
                 <Link
                   key={l.id}
                   href={`/installations/${l.machine_id}`}
-                  className="block text-sm hover:bg-gray-800/50 -mx-2 px-2 py-1 rounded"
+                  className="block rounded-xl px-2.5 py-2 -mx-2.5 text-sm transition-colors hover:bg-accent-soft"
                 >
                   <div className="flex items-center gap-2">
                     <Badge className={LEVEL_STYLE[l.level]}>{l.level}</Badge>
-                    <span className="text-gray-500 text-xs truncate">
+                    <span className="text-muted-foreground text-xs truncate">
                       {l.nickname ?? l.hostname ?? l.machine_id.slice(0, 10)}
                     </span>
-                    <span className="text-gray-600 text-xs ml-auto shrink-0">{fmtRelative(l.created_at)}</span>
+                    <span className="text-faint text-xs ml-auto shrink-0">{fmtRelative(l.created_at)}</span>
                   </div>
-                  <p className="text-gray-400 text-xs truncate mt-0.5">{l.message}</p>
+                  <p className="text-muted-foreground text-xs truncate mt-1">{l.message}</p>
                 </Link>
               ))}
             </div>
@@ -210,21 +228,23 @@ export default function DashboardPage() {
 
       {/* Admin audit */}
       <Card className="p-5">
-        <h2 className="font-semibold mb-3">Recent Admin Actions</h2>
+        <CardHeader title="Recent admin actions" className="mb-3" />
         {data.recentActions.length === 0 ? (
-          <p className="text-gray-600 text-sm">No actions recorded yet.</p>
+          <EmptyState icon={Activity}>No actions recorded yet.</EmptyState>
         ) : (
-          <div className="space-y-1.5">
+          <ul className="divide-y divide-border">
             {data.recentActions.map((a, i) => (
-              <div key={i} className="flex items-center gap-3 text-sm">
-                <span className="text-gray-300 font-mono text-xs">{a.action}</span>
-                <span className="text-gray-500 text-xs truncate">{a.target ?? ''}</span>
-                <span className="text-gray-600 text-xs ml-auto shrink-0">{fmtRelative(a.created_at)}</span>
-              </div>
+              <li key={i} className="flex items-center gap-3 py-2 text-sm">
+                <span className="rounded-md bg-surface px-1.5 py-0.5 font-mono text-xs text-foreground">
+                  {a.action}
+                </span>
+                <span className="text-muted-foreground text-xs truncate">{a.target ?? ''}</span>
+                <span className="text-faint text-xs ml-auto shrink-0">{fmtRelative(a.created_at)}</span>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </Card>
-    </div>
+    </Page>
   )
 }

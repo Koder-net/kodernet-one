@@ -1,7 +1,23 @@
 'use client'
 
-import { useState, use, Suspense } from 'react'
+import { useState, use, Suspense, type ReactNode } from 'react'
 import Link from 'next/link'
+import {
+  ArrowLeft,
+  CalendarPlus,
+  FileDown,
+  KeyRound,
+  Lock,
+  LockOpen,
+  MessageSquare,
+  RefreshCw,
+  RotateCcw,
+  ScrollText,
+  Store,
+  TerminalSquare,
+  Users,
+  type LucideIcon,
+} from 'lucide-react'
 import { usePolling } from '@/components/hooks'
 import {
   Card,
@@ -16,7 +32,17 @@ import {
   Meter,
   StatCard,
   adminFetch,
+  Page,
+  ErrorState,
+  Segmented,
+  Field,
+  Toast,
+  useToast,
+  copyText,
+  riseV,
+  tableCls,
 } from '@/components/ui'
+import { motion } from 'motion/react'
 import { MoneyTrend, MoneyPoint } from '@/components/Chart'
 import { fromDbNumeric } from '@/lib/money.ts'
 import {
@@ -124,9 +150,9 @@ const TABS = ['Overview', 'POS Users', 'Branches', 'Sales', 'Logs', 'Control'] a
 type Tab = (typeof TABS)[number]
 
 const ROLE_STYLE: Record<string, string> = {
-  admin: 'text-purple-300 bg-purple-500/15 ring-1 ring-purple-500/30',
-  manager: 'text-blue-300 bg-blue-500/15 ring-1 ring-blue-500/30',
-  cashier: 'text-gray-300 bg-gray-500/15 ring-1 ring-gray-500/30',
+  admin: 'text-violet bg-violet/12 ring-1 ring-violet/25',
+  manager: 'text-info bg-info/12 ring-1 ring-info/25',
+  cashier: 'text-foreground bg-faint/15 ring-1 ring-faint/30',
 }
 
 type PageProps = { params: Promise<{ machineId: string }> }
@@ -146,7 +172,7 @@ function InstallationDetail({ params }: PageProps) {
   // Logs tab polls fast for a live feel; the rest of the page is slower.
   const { data, loading, error, reload } = usePolling<Detail>(
     `/api/admin/installations/${machineId}`,
-    tab === 'Logs' ? 10_000 : 30_000
+    tab === 'Logs' ? 10_000 : 30_000,
   )
 
   const [busy, setBusy] = useState(false)
@@ -157,10 +183,13 @@ function InstallationDetail({ params }: PageProps) {
   const [msgSeverity, setMsgSeverity] = useState('info')
   const [lockReason, setLockReason] = useState('')
   const [nickname, setNickname] = useState<string | null>(null)
-  const [logLevel, setLogLevel] = useState('all')
+  const [logLevel, setLogLevel] = useState<'all' | 'critical' | 'error' | 'warn' | 'info'>('all')
+  const [extendOpen, setExtendOpen] = useState(false)
+  const [extendDays, setExtendDays] = useState('7')
+  const [toast, say] = useToast()
 
   if (loading && !data) return <Spinner />
-  if (error) return <p className="text-red-400">{error}</p>
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />
   if (!data) return null
 
   const inst = data.installation
@@ -174,9 +203,10 @@ function InstallationDetail({ params }: PageProps) {
         method: 'POST',
         body: JSON.stringify({ machine_ids: [machineId], type, payload }),
       })
+      say('Command queued. The device picks it up on its next check-in.')
       reload()
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Command failed')
+      say(e instanceof Error ? e.message : 'Command failed')
     } finally {
       setBusy(false)
     }
@@ -191,6 +221,9 @@ function InstallationDetail({ params }: PageProps) {
       })
       reload()
       setNickname(null)
+      say('Nickname saved')
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'Could not save the nickname')
     } finally {
       setBusy(false)
     }
@@ -210,67 +243,100 @@ function InstallationDetail({ params }: PageProps) {
   const visibleLogs = data.logs.filter((l) => logLevel === 'all' || l.level === logLevel)
 
   return (
-    <div className="space-y-5">
+    <Page>
       {/* Header */}
-      <div className="flex items-start justify-between flex-wrap gap-3">
-        <div>
-          <Link href="/installations" className="text-xs text-gray-500 hover:text-white">
-            ← All installations
-          </Link>
-          <h1 className="text-2xl font-bold mt-1 flex items-center gap-3">
-            {name}
-            {inst.is_locked && (
-              <Badge className="text-red-300 bg-red-500/15 ring-1 ring-red-500/30">🔒 Locked</Badge>
-            )}
-          </h1>
-          <p className="text-sm text-gray-500 flex items-center gap-3 mt-1">
-            <OnlineDot online={inst.is_online} />
-            <span>·</span>
-            <span>Last seen {fmtRelative(inst.last_seen_at)}</span>
-            <span>·</span>
-            <span className="font-mono text-xs">{machineId.slice(0, 24)}…</span>
-          </p>
+      <motion.div variants={riseV} className="space-y-3">
+        <Link
+          href="/installations"
+          className="inline-flex items-center gap-1.5 rounded-full text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          All installations
+        </Link>
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <h1 className="flex flex-wrap items-center gap-3 text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] sm:text-[32px]">
+              <span className="min-w-0 break-words">{name}</span>
+              {inst.is_locked && (
+                <Badge className="gap-1 text-bad bg-bad/12">
+                  <Lock className="h-3 w-3" aria-hidden="true" />
+                  Locked
+                </Badge>
+              )}
+            </h1>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              <OnlineDot online={inst.is_online} />
+              <span>Last seen {fmtRelative(inst.last_seen_at)}</span>
+              <button
+                type="button"
+                onClick={() => copyText(machineId, say, 'Machine ID copied')}
+                title="Copy machine ID"
+                className="rounded-md font-mono text-xs hover:text-foreground"
+              >
+                {machineId.slice(0, 24)}…
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      </motion.div>
 
       {inst.is_locked && (
-        <Card className="p-4 ring-red-500/40 bg-red-500/5">
-          <p className="text-red-300 text-sm font-medium">This installation is remotely locked.</p>
-          <p className="text-gray-400 text-sm mt-0.5">Reason shown to customer: {inst.lock_reason || '—'}</p>
+        <Card className="flex items-start gap-3 p-4 ring-1 ring-inset ring-bad/30">
+          <span
+            className="grid h-9 w-9 flex-none place-items-center rounded-full bg-bad/12 text-bad"
+            aria-hidden="true"
+          >
+            <Lock className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="text-sm font-medium text-bad">This installation is remotely locked.</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Reason shown to the customer: {inst.lock_reason || 'none given'}
+            </p>
+          </div>
         </Card>
       )}
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-gray-900 p-1 rounded-xl w-fit ring-1 ring-gray-800 flex-wrap">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-              tab === t ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+      <motion.div variants={riseV}>
+        <Segmented
+          id="device-tab"
+          label="Device sections"
+          options={TABS.map((t) => ({ id: t, label: t }))}
+          value={tab}
+          onChange={setTab}
+        />
+      </motion.div>
 
       {/* ── OVERVIEW ── */}
       {tab === 'Overview' && (
         <div className="space-y-5">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <StatCard label="Revenue Today" value={fmtMoney(stats?.revenue_today)} sub={`${stats?.sales_today ?? 0} sales`} />
-            <StatCard label="Lifetime Revenue" value={fmtMoney(stats?.revenue_total)} sub={`${fmtNumber(stats?.sales_total)} sales`} />
-            <StatCard label="Database Size" value={fmtBytes(stats?.db_size_mb)} sub={`${fmtNumber(stats?.product_count)} products`} />
-            <StatCard label="Uptime" value={fmtUptime(stats?.uptime_seconds)} sub={`v${inst.app_version ?? '?'}`} />
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+            <StatCard
+              hero
+              label="Revenue today"
+              value={fmtMoney(stats?.revenue_today)}
+              sub={`${stats?.sales_today ?? 0} sales`}
+            />
+            <StatCard
+              label="Lifetime revenue"
+              value={fmtMoney(stats?.revenue_total)}
+              sub={`${fmtNumber(stats?.sales_total)} sales`}
+            />
+            <StatCard
+              label="Database size"
+              value={fmtBytes(stats?.db_size_mb)}
+              sub={`${fmtNumber(stats?.product_count)} products`}
+            />
+            <StatCard label="Uptime" value={fmtUptime(stats?.uptime_seconds)} sub={`App v${inst.app_version ?? '?'}`} />
           </div>
 
           <div className="grid lg:grid-cols-2 gap-4">
             <Card className="p-5 space-y-3">
-              <h2 className="font-semibold">Device</h2>
+              <h2 className="text-[17px] font-medium tracking-[-0.02em]">Device</h2>
               <dl className="text-sm space-y-2">
                 <Row label="Hostname" value={inst.hostname} />
-                <Row label="Platform" value={`${inst.platform ?? '—'} ${inst.arch ?? ''} · ${inst.os_version ?? ''}`} />
+                <Row label="Platform" value={[inst.platform, inst.arch, inst.os_version].filter(Boolean).join(' ')} />
                 <Row label="CPU" value={inst.cpu_model} />
                 <Row label="RAM" value={inst.total_ram_gb ? `${inst.total_ram_gb} GB` : null} />
                 <Row label="IP address" value={inst.ip_address} mono />
@@ -282,25 +348,29 @@ function InstallationDetail({ params }: PageProps) {
                 <Row label="Last backup" value={stats?.last_backup_at ? fmtRelative(stats.last_backup_at) : 'Never'} />
               </dl>
 
-              <div className="pt-2 border-t border-gray-800">
-                <label className="text-xs text-gray-500 block mb-1">Nickname (admin label)</label>
-                <div className="flex gap-2">
+              <form
+                className="flex items-end gap-2 border-t border-border pt-4"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void saveNickname()
+                }}
+              >
+                <Field label="Nickname" hint="Only admins see this label." className="flex-1">
                   <Input
                     value={nickname ?? inst.nickname ?? ''}
                     onChange={setNickname}
-                    placeholder="e.g. Colombo Main Shop"
-                    className="flex-1"
+                    placeholder="Colombo main shop"
                   />
-                  <Button onClick={saveNickname} disabled={busy || nickname === null} variant="secondary">
-                    Save
-                  </Button>
-                </div>
-              </div>
+                </Field>
+                <Button type="submit" disabled={busy || nickname === null} variant="secondary" className="mb-5">
+                  Save
+                </Button>
+              </form>
             </Card>
 
             <div className="space-y-4">
               <Card className="p-5 space-y-3">
-                <h2 className="font-semibold">License</h2>
+                <h2 className="text-[17px] font-medium tracking-[-0.02em]">License</h2>
                 {inst.license_key ? (
                   <dl className="text-sm space-y-2">
                     <Row label="Key" value={inst.license_key} mono />
@@ -318,9 +388,9 @@ function InstallationDetail({ params }: PageProps) {
                       label="Expires"
                       value={
                         inst.license_type === 'lifetime' ? (
-                          <span className="text-purple-300">Never</span>
+                          <span className="text-violet">Never</span>
                         ) : inst.license_expires_at ? (
-                          <span className={isExpired(inst.license_expires_at) ? 'text-orange-400' : ''}>
+                          <span className={isExpired(inst.license_expires_at) ? 'text-alert' : ''}>
                             {fmtDate(inst.license_expires_at)}
                           </span>
                         ) : null
@@ -329,34 +399,31 @@ function InstallationDetail({ params }: PageProps) {
                     <Row label="Installments" value={`${inst.installments_paid ?? 0} paid`} />
                   </dl>
                 ) : (
-                  <div className="text-sm text-gray-400">
-                    <p>No license — running on trial.</p>
-                    <p className="text-gray-600 text-xs mt-1">Trial started {fmtDate(inst.trial_started_at)}</p>
+                  <div className="text-sm text-muted-foreground">
+                    <p>No license. Running on trial.</p>
+                    <p className="text-faint text-xs mt-1">Trial started {fmtDate(inst.trial_started_at)}</p>
                   </div>
                 )}
               </Card>
 
               <Card className="p-5 space-y-3">
-                <h2 className="font-semibold">Storage</h2>
+                <h2 className="text-[17px] font-medium tracking-[-0.02em]">Storage</h2>
                 {diskPct !== null ? (
                   <>
                     <div className="flex justify-between text-sm">
-                      <span className="text-gray-400">Disk used</span>
+                      <span className="text-muted-foreground">Disk used</span>
                       <span className="tabular-nums">{diskPct.toFixed(0)}%</span>
                     </div>
-                    <Meter
-                      pct={diskPct}
-                      color={diskPct > 90 ? 'bg-red-500' : diskPct > 75 ? 'bg-yellow-500' : 'bg-blue-500'}
-                    />
-                    <p className="text-xs text-gray-500">
+                    <Meter pct={diskPct} color={diskPct > 90 ? 'bg-bad' : diskPct > 75 ? 'bg-warn' : 'bg-accent'} />
+                    <p className="text-xs text-muted-foreground">
                       {stats?.disk_free_gb?.toFixed(1)} GB free of {stats?.disk_total_gb?.toFixed(1)} GB
                     </p>
                   </>
                 ) : (
-                  <p className="text-sm text-gray-600">No storage data reported yet.</p>
+                  <p className="text-sm text-faint">No storage data reported yet.</p>
                 )}
-                <div className="pt-2 border-t border-gray-800 text-sm flex justify-between">
-                  <span className="text-gray-400">POS database</span>
+                <div className="pt-2 border-t border-border text-sm flex justify-between">
+                  <span className="text-muted-foreground">POS database</span>
                   <span className="tabular-nums">{fmtBytes(stats?.db_size_mb)}</span>
                 </div>
               </Card>
@@ -368,83 +435,91 @@ function InstallationDetail({ params }: PageProps) {
       {/* ── POS USERS ── */}
       {tab === 'POS Users' && (
         <Card className="overflow-hidden">
-          <div className="px-5 py-4 border-b border-gray-800">
-            <h2 className="font-semibold">Registered Users ({data.users.length})</h2>
-            <p className="text-xs text-gray-500">Accounts that exist inside this POS installation</p>
+          <div className="px-5 pb-3 pt-5">
+            <h2 className="text-[17px] font-medium tracking-[-0.02em]">Registered users ({data.users.length})</h2>
+            <p className="text-xs text-muted-foreground">Accounts that exist inside this POS installation</p>
           </div>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-gray-400 text-xs uppercase tracking-wide border-b border-gray-800">
-                <th className="text-left px-5 py-3">Name</th>
-                <th className="text-left px-5 py-3">Username</th>
-                <th className="text-left px-5 py-3">Role</th>
-                <th className="text-left px-5 py-3">Status</th>
-                <th className="text-left px-5 py-3">Last Login</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.users.map((u) => (
-                <tr key={u.pos_user_id} className="border-b border-gray-800/70">
-                  <td className="px-5 py-3 text-gray-200">{u.name}</td>
-                  <td className="px-5 py-3 text-gray-400 font-mono text-xs">{u.username}</td>
-                  <td className="px-5 py-3">
-                    <Badge className={ROLE_STYLE[u.role] ?? ROLE_STYLE.cashier}>{u.role}</Badge>
-                  </td>
-                  <td className="px-5 py-3">
-                    {u.active ? (
-                      <span className="text-green-400 text-xs">Active</span>
-                    ) : (
-                      <span className="text-gray-600 text-xs">Disabled</span>
-                    )}
-                  </td>
-                  <td className="px-5 py-3 text-gray-400 text-xs">{fmtRelative(u.last_login_at)}</td>
+          <div className={tableCls.wrap}>
+            <table className={tableCls.table}>
+              <thead className={tableCls.head}>
+                <tr>
+                  <th className={tableCls.th}>Name</th>
+                  <th className={tableCls.th}>Username</th>
+                  <th className={tableCls.th}>Role</th>
+                  <th className={tableCls.th}>Status</th>
+                  <th className={tableCls.th}>Last login</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {data.users.length === 0 && <EmptyState>No users reported yet. They sync on the next heartbeat.</EmptyState>}
+              </thead>
+              <tbody>
+                {data.users.map((u) => (
+                  <tr key={u.pos_user_id} className={tableCls.row}>
+                    <td className="px-5 py-3 text-foreground">{u.name}</td>
+                    <td className="px-5 py-3 text-muted-foreground font-mono text-xs">{u.username}</td>
+                    <td className="px-5 py-3">
+                      <Badge className={ROLE_STYLE[u.role] ?? ROLE_STYLE.cashier}>{u.role}</Badge>
+                    </td>
+                    <td className="px-5 py-3">
+                      {u.active ? (
+                        <span className="text-ok text-xs">Active</span>
+                      ) : (
+                        <span className="text-faint text-xs">Disabled</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-muted-foreground text-xs">{fmtRelative(u.last_login_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.users.length === 0 && (
+            <EmptyState icon={Users}>No users reported yet. They sync on the next heartbeat.</EmptyState>
+          )}
         </Card>
       )}
 
       {/* ── BRANCHES ── */}
       {tab === 'Branches' && (
         <Card className="overflow-hidden">
-          <div className="px-5 py-4 border-b border-gray-800">
-            <h2 className="font-semibold">Branches ({data.branches.length})</h2>
+          <div className="px-5 pb-3 pt-5">
+            <h2 className="text-[17px] font-medium tracking-[-0.02em]">Branches ({data.branches.length})</h2>
           </div>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-gray-400 text-xs uppercase tracking-wide border-b border-gray-800">
-                <th className="text-left px-5 py-3">Name</th>
-                <th className="text-left px-5 py-3">Address</th>
-                <th className="text-left px-5 py-3">Phone</th>
-                <th className="text-left px-5 py-3">Default</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.branches.map((b) => (
-                <tr key={b.pos_branch_id} className="border-b border-gray-800/70">
-                  <td className="px-5 py-3 text-gray-200">{b.name}</td>
-                  <td className="px-5 py-3 text-gray-400 text-xs">{b.address ?? '—'}</td>
-                  <td className="px-5 py-3 text-gray-400 text-xs">{b.phone ?? '—'}</td>
-                  <td className="px-5 py-3">
-                    {b.is_default && (
-                      <Badge className="text-green-300 bg-green-500/15 ring-1 ring-green-500/30">Default</Badge>
-                    )}
-                  </td>
+          <div className={tableCls.wrap}>
+            <table className={tableCls.table}>
+              <thead className={tableCls.head}>
+                <tr>
+                  <th className={tableCls.th}>Name</th>
+                  <th className={tableCls.th}>Address</th>
+                  <th className={tableCls.th}>Phone</th>
+                  <th className={tableCls.th}>
+                    <span className="sr-only">Default</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {data.branches.length === 0 && <EmptyState>No branches reported. The multi-branch module may be off.</EmptyState>}
+              </thead>
+              <tbody>
+                {data.branches.map((b) => (
+                  <tr key={b.pos_branch_id} className={tableCls.row}>
+                    <td className="px-5 py-3 text-foreground">{b.name}</td>
+                    <td className="px-5 py-3 text-muted-foreground text-xs">{b.address ?? '-'}</td>
+                    <td className="px-5 py-3 text-muted-foreground text-xs">{b.phone ?? '-'}</td>
+                    <td className="px-5 py-3">
+                      {b.is_default && <Badge className="text-ok bg-ok/12 ring-1 ring-ok/25">Default</Badge>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.branches.length === 0 && (
+            <EmptyState icon={Store}>No branches reported. The multi-branch module may be off.</EmptyState>
+          )}
         </Card>
       )}
 
       {/* ── SALES ── */}
       {tab === 'Sales' && (
         <Card className="p-5">
-          <h2 className="font-semibold mb-1">Daily Revenue</h2>
-          <p className="text-xs text-gray-500 mb-3">Last 30 days · hover for sale counts</p>
+          <h2 className="text-[17px] font-medium tracking-[-0.02em]">Daily revenue</h2>
+          <p className="mb-4 text-xs text-muted-foreground">Last 30 days. Hover a day for its sale count.</p>
           <MoneyTrend data={salesPoints} height={220} />
         </Card>
       )}
@@ -452,32 +527,45 @@ function InstallationDetail({ params }: PageProps) {
       {/* ── LOGS ── */}
       {tab === 'Logs' && (
         <Card className="overflow-hidden">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-4 pt-5">
             <div>
-              <h2 className="font-semibold">Live Log Stream</h2>
-              <p className="text-xs text-gray-500">Latest 100 entries · auto-refreshes every 10s</p>
+              <h2 className="text-[17px] font-medium tracking-[-0.02em]">Live log stream</h2>
+              <p className="text-xs text-muted-foreground">Latest 100 entries. Refreshes every 10 seconds.</p>
             </div>
-            <Select value={logLevel} onChange={setLogLevel}>
-              <option value="all">All levels</option>
-              <option value="critical">Critical</option>
-              <option value="error">Error</option>
-              <option value="warn">Warning</option>
-              <option value="info">Info</option>
-            </Select>
+            <Segmented
+              id="device-log-level"
+              label="Filter by level"
+              value={logLevel}
+              onChange={setLogLevel}
+              options={[
+                { id: 'all', label: 'All' },
+                { id: 'critical', label: 'Critical' },
+                { id: 'error', label: 'Error' },
+                { id: 'warn', label: 'Warning' },
+                { id: 'info', label: 'Info' },
+              ]}
+            />
           </div>
-          <div className="divide-y divide-gray-800/70 max-h-[600px] overflow-y-auto">
+          <ol className="scroll-thin max-h-[600px] divide-y divide-border overflow-y-auto border-t border-border">
             {visibleLogs.map((l) => (
-              <div key={l.id} className="px-5 py-2.5 hover:bg-gray-800/40 flex items-start gap-3">
-                <span className="text-gray-600 font-mono text-xs shrink-0 w-32">
+              <li
+                key={l.id}
+                className="grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-1 px-5 py-3 text-sm transition-colors hover:bg-accent-soft/60 md:grid-cols-[150px_76px_72px_1fr]"
+              >
+                <span className="font-mono text-xs leading-5 text-faint">
                   {fmtDateTime(l.pos_created_at ?? l.created_at)}
                 </span>
-                <Badge className={`${LEVEL_STYLE[l.level]} shrink-0`}>{l.level}</Badge>
-                {l.category && <span className="text-gray-500 text-xs shrink-0 w-16">{l.category}</span>}
-                <span className="text-gray-300 text-sm min-w-0 break-words">{l.message}</span>
-              </div>
+                <span className="justify-self-end md:justify-self-start">
+                  <Badge className={LEVEL_STYLE[l.level]}>{l.level}</Badge>
+                </span>
+                <span className="hidden truncate text-xs leading-5 text-muted-foreground md:block">
+                  {l.category ?? ''}
+                </span>
+                <span className="col-span-2 min-w-0 break-words text-foreground md:col-span-1">{l.message}</span>
+              </li>
             ))}
-          </div>
-          {visibleLogs.length === 0 && <EmptyState>No log entries at this level.</EmptyState>}
+          </ol>
+          {visibleLogs.length === 0 && <EmptyState icon={ScrollText}>No log entries at this level.</EmptyState>}
         </Card>
       )}
 
@@ -486,21 +574,28 @@ function InstallationDetail({ params }: PageProps) {
         <div className="space-y-4">
           <Card className="p-5 space-y-4">
             <div>
-              <h2 className="font-semibold">Remote Control</h2>
-              <p className="text-xs text-gray-500">
-                Commands are queued and picked up on the device&apos;s next heartbeat (within ~5 minutes).
+              <h2 className="text-[17px] font-medium tracking-[-0.02em]">Remote control</h2>
+              <p className="text-xs text-muted-foreground">
+                Commands wait in a queue. The device picks them up on its next check-in, within about 5 minutes.
               </p>
             </div>
 
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {inst.is_locked ? (
                 <ControlAction
+                  icon={LockOpen}
                   title="Unlock application"
                   desc="Restore normal access on this device."
-                  action={<Button onClick={() => sendCommand('unlock')} disabled={busy}>Unlock</Button>}
+                  action={
+                    <Button onClick={() => sendCommand('unlock')} disabled={busy}>
+                      Unlock
+                    </Button>
+                  }
                 />
               ) : (
                 <ControlAction
+                  icon={Lock}
+                  tone="bad"
                   title="Lock application"
                   desc="Blocks the POS with a full-screen notice."
                   action={
@@ -512,22 +607,29 @@ function InstallationDetail({ params }: PageProps) {
               )}
 
               <ControlAction
+                icon={MessageSquare}
                 title="Send message"
                 desc="Show a popup inside the POS."
-                action={<Button variant="secondary" onClick={() => setMsgOpen(true)}>Compose</Button>}
-              />
-
-              <ControlAction
-                title="Force sync"
-                desc="Ask the device to re-send telemetry now."
                 action={
-                  <Button variant="secondary" onClick={() => sendCommand('force_sync')} disabled={busy}>
-                    Force Sync
+                  <Button variant="secondary" onClick={() => setMsgOpen(true)}>
+                    Compose
                   </Button>
                 }
               />
 
               <ControlAction
+                icon={RefreshCw}
+                title="Force sync"
+                desc="Ask the device to re-send telemetry now."
+                action={
+                  <Button variant="secondary" onClick={() => sendCommand('force_sync')} disabled={busy}>
+                    Force sync
+                  </Button>
+                }
+              />
+
+              <ControlAction
+                icon={FileDown}
                 title="Request logs"
                 desc="Flush the device's buffered log queue."
                 action={
@@ -538,6 +640,7 @@ function InstallationDetail({ params }: PageProps) {
               />
 
               <ControlAction
+                icon={RotateCcw}
                 title="Reset trial"
                 desc="Restart the 3-day trial window."
                 action={
@@ -552,6 +655,7 @@ function InstallationDetail({ params }: PageProps) {
               />
 
               <ControlAction
+                icon={CalendarPlus}
                 title="Extend trial"
                 desc="Grant extra trial days."
                 action={
@@ -559,8 +663,8 @@ function InstallationDetail({ params }: PageProps) {
                     variant="secondary"
                     disabled={busy}
                     onClick={() => {
-                      const days = prompt('How many extra days?', '7')
-                      if (days && Number(days) > 0) sendCommand('extend_trial', { days: Number(days) })
+                      setExtendDays('7')
+                      setExtendOpen(true)
                     }}
                   >
                     Extend
@@ -570,6 +674,8 @@ function InstallationDetail({ params }: PageProps) {
 
               {inst.license_key && (
                 <ControlAction
+                  icon={KeyRound}
+                  tone="bad"
                   title="Deactivate license"
                   desc="Revoke this key. The POS falls back to the activation screen."
                   action={
@@ -590,34 +696,42 @@ function InstallationDetail({ params }: PageProps) {
           </Card>
 
           <Card className="overflow-hidden">
-            <div className="px-5 py-4 border-b border-gray-800">
-              <h2 className="font-semibold">Command History</h2>
+            <div className="px-5 pb-3 pt-5">
+              <h2 className="text-[17px] font-medium tracking-[-0.02em]">Command history</h2>
             </div>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-gray-400 text-xs uppercase tracking-wide border-b border-gray-800">
-                  <th className="text-left px-5 py-3">Type</th>
-                  <th className="text-left px-5 py-3">Status</th>
-                  <th className="text-left px-5 py-3">Created</th>
-                  <th className="text-left px-5 py-3">Acked</th>
-                  <th className="text-left px-5 py-3">Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.commands.map((c) => (
-                  <tr key={c.id} className="border-b border-gray-800/70">
-                    <td className="px-5 py-3 font-mono text-xs text-gray-200">{c.type}</td>
-                    <td className="px-5 py-3">
-                      <CommandStatus status={c.status} />
-                    </td>
-                    <td className="px-5 py-3 text-gray-500 text-xs">{fmtRelative(c.created_at)}</td>
-                    <td className="px-5 py-3 text-gray-500 text-xs">{fmtRelative(c.acked_at)}</td>
-                    <td className="px-5 py-3 text-gray-400 text-xs">{c.result ?? '—'}</td>
+            <div className={tableCls.wrap}>
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Type</th>
+                    <th className={tableCls.th}>Status</th>
+                    <th className={tableCls.th}>Created</th>
+                    <th className={tableCls.th}>Acked</th>
+                    <th className={tableCls.th}>Result</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {data.commands.length === 0 && <EmptyState>No commands sent to this device yet.</EmptyState>}
+                </thead>
+                <tbody>
+                  {data.commands.map((c) => (
+                    <tr key={c.id} className={tableCls.row}>
+                      <td className="px-5 py-3">
+                        <span className="rounded-md bg-surface px-1.5 py-0.5 font-mono text-xs text-foreground">
+                          {c.type}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3">
+                        <CommandStatus status={c.status} />
+                      </td>
+                      <td className="px-5 py-3 text-muted-foreground text-xs">{fmtRelative(c.created_at)}</td>
+                      <td className="px-5 py-3 text-muted-foreground text-xs">{fmtRelative(c.acked_at)}</td>
+                      <td className="px-5 py-3 text-muted-foreground text-xs">{c.result ?? '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {data.commands.length === 0 && (
+              <EmptyState icon={TerminalSquare}>No commands sent to this device yet.</EmptyState>
+            )}
           </Card>
         </div>
       )}
@@ -625,19 +739,17 @@ function InstallationDetail({ params }: PageProps) {
       {/* Lock modal */}
       <Modal open={lockOpen} onClose={() => setLockOpen(false)} title="Lock this installation">
         <div className="space-y-4">
-          <p className="text-sm text-gray-400">
-            The POS will show a full-screen lock as soon as it checks in. The license key is preserved —
-            unlocking restores access immediately.
+          <p className="text-sm text-muted-foreground">
+            The POS shows a full-screen lock as soon as it checks in. The license key is kept, so unlocking restores
+            access straight away.
           </p>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Reason shown to the customer</label>
+          <Field label="Reason shown to the customer">
             <Input
               value={lockReason}
               onChange={setLockReason}
-              placeholder="e.g. Payment overdue — please contact KODERNET"
-              className="w-full"
+              placeholder="Payment overdue. Please contact Kodernet."
             />
-          </div>
+          </Field>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setLockOpen(false)}>
               Cancel
@@ -651,7 +763,7 @@ function InstallationDetail({ params }: PageProps) {
                 setLockReason('')
               }}
             >
-              Lock Device
+              Lock device
             </Button>
           </div>
         </div>
@@ -660,28 +772,24 @@ function InstallationDetail({ params }: PageProps) {
       {/* Message modal */}
       <Modal open={msgOpen} onClose={() => setMsgOpen(false)} title="Send message to device">
         <div className="space-y-4">
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Title</label>
-            <Input value={msgTitle} onChange={setMsgTitle} placeholder="Notice from KODERNET" className="w-full" />
-          </div>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Message</label>
+          <Field label="Title">
+            <Input value={msgTitle} onChange={setMsgTitle} placeholder="Notice from Kodernet" />
+          </Field>
+          <Field label="Message">
             <textarea
               value={msgBody}
               onChange={(e) => setMsgBody(e.target.value)}
               rows={4}
-              placeholder="Your message to the shop…"
-              className="w-full bg-gray-800 text-white rounded-lg px-3 py-2 text-sm outline-none ring-1 ring-gray-700 focus:ring-2 focus:ring-blue-500 placeholder:text-gray-600"
+              className="w-full resize-none rounded-xl bg-field px-3 py-2.5 text-sm leading-relaxed text-foreground outline-none ring-1 ring-inset ring-border focus:ring-2 focus:ring-ring"
             />
-          </div>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Severity</label>
-            <Select value={msgSeverity} onChange={setMsgSeverity} className="w-full">
+          </Field>
+          <Field label="Severity">
+            <Select value={msgSeverity} onChange={setMsgSeverity}>
               <option value="info">Info</option>
               <option value="warning">Warning</option>
               <option value="critical">Critical</option>
             </Select>
-          </div>
+          </Field>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setMsgOpen(false)}>
               Cancel
@@ -700,27 +808,77 @@ function InstallationDetail({ params }: PageProps) {
           </div>
         </div>
       </Modal>
-    </div>
+
+      {/* Extend trial modal */}
+      <Modal open={extendOpen} onClose={() => setExtendOpen(false)} title="Extend the trial" width="max-w-sm">
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            const days = Number(extendDays)
+            if (!Number.isInteger(days) || days < 1) return
+            await sendCommand('extend_trial', { days })
+            setExtendOpen(false)
+          }}
+        >
+          <Field label="Extra days" hint="Whole days, 1 or more.">
+            <Input type="number" min={1} max={365} value={extendDays} onChange={setExtendDays} />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setExtendOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy || !(Number(extendDays) >= 1)}>
+              Extend trial
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Toast toast={toast} />
+    </Page>
   )
 }
 
-function Row({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
+function Row({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
   return (
     <div className="flex justify-between gap-4">
-      <dt className="text-gray-500 shrink-0">{label}</dt>
-      <dd className={`text-gray-200 text-right min-w-0 truncate ${mono ? 'font-mono text-xs' : ''}`}>
-        {value || <span className="text-gray-600">—</span>}
+      <dt className="text-muted-foreground shrink-0">{label}</dt>
+      <dd className={`text-foreground text-right min-w-0 truncate ${mono ? 'font-mono text-xs' : ''}`}>
+        {value || <span className="text-faint">-</span>}
       </dd>
     </div>
   )
 }
 
-function ControlAction({ title, desc, action }: { title: string; desc: string; action: React.ReactNode }) {
+function ControlAction({
+  icon: Icon,
+  title,
+  desc,
+  action,
+  tone,
+}: {
+  icon: LucideIcon
+  title: string
+  desc: string
+  action: ReactNode
+  tone?: 'bad'
+}) {
   return (
-    <div className="bg-gray-800/40 ring-1 ring-gray-800 rounded-lg p-4 flex flex-col gap-3">
-      <div>
-        <p className="text-sm font-medium text-gray-200">{title}</p>
-        <p className="text-xs text-gray-500 mt-0.5">{desc}</p>
+    <div className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className={`grid h-9 w-9 flex-none place-items-center rounded-full ${
+            tone === 'bad' ? 'bg-bad/12 text-bad' : 'bg-accent-soft text-accent'
+          }`}
+        >
+          <Icon className="h-4 w-4" strokeWidth={1.9} />
+        </span>
+        <div>
+          <p className="text-sm font-medium text-foreground">{title}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">{desc}</p>
+        </div>
       </div>
       <div className="mt-auto">{action}</div>
     </div>
@@ -729,10 +887,10 @@ function ControlAction({ title, desc, action }: { title: string; desc: string; a
 
 function CommandStatus({ status }: { status: string }) {
   const styles: Record<string, string> = {
-    pending: 'text-yellow-300 bg-yellow-500/15 ring-1 ring-yellow-500/30',
-    delivered: 'text-blue-300 bg-blue-500/15 ring-1 ring-blue-500/30',
-    acked: 'text-green-300 bg-green-500/15 ring-1 ring-green-500/30',
-    failed: 'text-red-300 bg-red-500/15 ring-1 ring-red-500/30',
+    pending: 'text-warn bg-warn/12 ring-1 ring-warn/25',
+    delivered: 'text-info bg-info/12 ring-1 ring-info/25',
+    acked: 'text-ok bg-ok/12 ring-1 ring-ok/25',
+    failed: 'text-bad bg-bad/12 ring-1 ring-bad/25',
   }
   return <Badge className={styles[status] ?? ''}>{status}</Badge>
 }

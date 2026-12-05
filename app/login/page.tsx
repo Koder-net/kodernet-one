@@ -1,11 +1,16 @@
 'use client'
 
 import { useState, Suspense } from 'react'
+import Image from 'next/image'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { motion, MotionConfig } from 'motion/react'
+import { KeyRound, ShieldCheck } from 'lucide-react'
 import { safeNextPath } from '@/lib/redirect.ts'
+import { EASE_OUT } from '@/components/ui'
 
 const FIELD =
-  'w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none ring-1 ring-gray-700 focus:ring-2 focus:ring-blue-500 placeholder:text-gray-600'
+  'h-12 w-full rounded-xl bg-field px-3.5 text-[15px] text-foreground outline-none ring-1 ring-inset ring-border transition-shadow focus:ring-2 focus:ring-ring'
+const LABEL = 'grid gap-1.5 text-[13px] font-medium text-muted-foreground'
 
 const EMPTY = { username: '', password: '', code: '', secret: '' }
 
@@ -56,59 +61,141 @@ function LoginForm() {
   }
 
   return (
-    <form
+    <motion.form
       onSubmit={handleSubmit}
-      className="bg-gray-900 ring-1 ring-gray-800 p-8 rounded-2xl w-full max-w-sm space-y-4"
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.6, ease: EASE_OUT }}
+      className="w-full max-w-[380px] space-y-5"
     >
-      <div className="space-y-1">
-        <h1 className="text-2xl font-bold text-white">KodernetPOS</h1>
-        <p className="text-gray-500 text-sm">Central Admin Control Panel</p>
+      <div>
+        <span className="mb-6 block h-11 lg:hidden">
+          <Image
+            src="/brand/mark-light.png"
+            alt="Kodernet"
+            width={158}
+            height={256}
+            className="h-full w-auto dark:hidden"
+            priority
+          />
+          <Image
+            src="/brand/mark-dark.png"
+            alt="Kodernet"
+            width={256}
+            height={256}
+            className="hidden h-full w-auto rounded-[22%] dark:block"
+            priority
+          />
+        </span>
+        <h1 className="text-[30px] font-semibold leading-[1.1] tracking-[-0.035em]">Sign in</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {breakGlass
+            ? 'Break-glass access with the admin secret. Every action is audited.'
+            : 'Use your staff account and the code from your authenticator app.'}
+        </p>
       </div>
 
       {breakGlass ? (
-        <input type="password" placeholder="Admin secret" autoFocus {...field('secret')} />
+        <label className={LABEL}>
+          Admin secret
+          <input type="password" autoFocus {...field('secret')} />
+        </label>
       ) : (
         <>
-          <input type="text" placeholder="Username" autoComplete="username" autoFocus {...field('username')} />
-          <input type="password" placeholder="Password" autoComplete="current-password" {...field('password')} />
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={6}
-            placeholder="6-digit code"
-            autoComplete="one-time-code"
-            {...field('code')}
-          />
+          <label className={LABEL}>
+            Username
+            <input type="text" autoComplete="username" autoFocus {...field('username')} />
+          </label>
+          <label className={LABEL}>
+            Password
+            <input type="password" autoComplete="current-password" {...field('password')} />
+          </label>
+          <label className={LABEL}>
+            Authenticator code
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={6}
+              autoComplete="one-time-code"
+              {...field('code')}
+              className={`${FIELD} font-mono tracking-[0.3em]`}
+            />
+            <span className="text-xs font-normal text-faint">6 digits, changes every 30 seconds</span>
+          </label>
         </>
       )}
 
-      {error && <p className="text-red-400 text-sm">{error}</p>}
+      {error && (
+        <p role="alert" className="rounded-xl bg-bad/10 px-3.5 py-2.5 text-sm text-bad">
+          {error}
+        </p>
+      )}
 
       <button
         type="submit"
         disabled={loading || !complete}
-        className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold py-2.5 rounded-lg transition-colors"
+        className="btn-primary h-12 w-full rounded-full text-[15px] font-semibold transition-transform active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {loading ? 'Signing in…' : 'Sign In'}
+        {loading ? 'Signing in…' : 'Sign in'}
       </button>
 
       <button
         type="button"
-        onClick={() => { setBreakGlass((v) => !v); setForm(EMPTY); setError('') }}
-        className="w-full text-sm text-gray-500 hover:text-white"
+        onClick={() => {
+          setBreakGlass((v) => !v)
+          setForm(EMPTY)
+          setError('')
+        }}
+        className="mx-auto flex items-center gap-2 rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent-soft hover:text-foreground"
       >
-        {breakGlass ? 'Sign in with a staff account' : 'Sign in with the admin secret'}
+        {breakGlass ? (
+          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <KeyRound className="h-4 w-4" aria-hidden="true" />
+        )}
+        {breakGlass ? 'Use a staff account instead' : 'Use the admin secret instead'}
       </button>
-    </form>
+    </motion.form>
   )
 }
 
 export default function LoginPage() {
   return (
-    <div className="min-h-screen bg-gray-950 flex items-center justify-center p-4">
-      <Suspense fallback={null}>
-        <LoginForm />
-      </Suspense>
-    </div>
+    <MotionConfig reducedMotion="user">
+      <div className="mx-auto flex min-h-dvh w-full max-w-[100rem] gap-3.5 p-2.5 sm:p-3.5">
+        <aside className="hero-card relative hidden flex-1 flex-col justify-between overflow-hidden rounded-[26px] p-10 lg:flex xl:p-14">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-40 -right-40 h-[520px] w-[520px] rounded-full border-[56px] border-white/[0.04]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-16 -right-16 h-[280px] w-[280px] rounded-full border-[40px] border-brand-300/10"
+          />
+          <Image
+            src="/brand/wordmark-dark.png"
+            alt="Kodernet"
+            width={640}
+            height={111}
+            priority
+            className="h-auto w-[200px]"
+          />
+          <div className="relative max-w-[30rem]">
+            <p className="text-[40px] font-semibold leading-[1.05] tracking-[-0.04em] xl:text-[48px]">
+              Licences, fleet and prices in one place.
+            </p>
+            <p className="mt-4 text-[15px] leading-relaxed text-white/70">
+              Kodernet One keeps every POS installation, licence key and catalog price in step.
+            </p>
+          </div>
+        </aside>
+        <main className="flex flex-1 items-center justify-center rounded-[26px] bg-surface px-5 py-12 lg:max-w-[560px]">
+          <Suspense fallback={null}>
+            <LoginForm />
+          </Suspense>
+        </main>
+      </div>
+    </MotionConfig>
   )
 }

@@ -3,9 +3,9 @@
 import { useState, useMemo } from 'react'
 import Link from 'next/link'
 import { usePolling } from '@/components/hooks'
+import { Copy, KeyRound, Plus } from 'lucide-react'
 import {
   Card,
-  StatCard,
   Badge,
   Button,
   Input,
@@ -15,6 +15,18 @@ import {
   EmptyState,
   Meter,
   adminFetch,
+  Page,
+  PageHeader,
+  ErrorState,
+  Segmented,
+  SearchInput,
+  Field,
+  RowMenu,
+  Toast,
+  useToast,
+  copyText,
+  tableCls,
+  type RowAction,
 } from '@/components/ui'
 import { fmtDate, isExpired, PLAN_TOTAL, TYPE_LABEL, TYPE_STYLE } from '@/lib/format.ts'
 
@@ -35,19 +47,20 @@ interface License {
 }
 
 function statusBadge(l: License) {
-  if (!l.is_active) return <Badge className="text-red-300 bg-red-500/15 ring-1 ring-red-500/30">Deactivated</Badge>
-  if (isExpired(l.expires_at))
-    return <Badge className="text-orange-300 bg-orange-500/15 ring-1 ring-orange-500/30">Expired</Badge>
-  if (l.machine_id) return <Badge className="text-green-300 bg-green-500/15 ring-1 ring-green-500/30">Active</Badge>
-  return <Badge className="text-yellow-300 bg-yellow-500/15 ring-1 ring-yellow-500/30">Unused</Badge>
+  if (!l.is_active) return <Badge className="text-bad bg-bad/12 ring-1 ring-bad/25">Deactivated</Badge>
+  if (isExpired(l.expires_at)) return <Badge className="text-alert bg-alert/12 ring-1 ring-alert/25">Expired</Badge>
+  if (l.machine_id) return <Badge className="text-ok bg-ok/12 ring-1 ring-ok/25">Active</Badge>
+  return <Badge className="text-warn bg-warn/12 ring-1 ring-warn/25">Unused</Badge>
 }
+
+type LicenseFilter = 'all' | 'active' | 'unused' | 'expired' | 'deactivated'
 
 export default function LicensesPage() {
   const { data, loading, error, reload } = usePolling<{ licenses: License[] }>('/api/keys/list')
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState<LicenseFilter>('all')
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
+  const [toast, say] = useToast()
 
   // Generate form
   const [genOpen, setGenOpen] = useState(false)
@@ -73,7 +86,7 @@ export default function LicensesPage() {
       expired: licenses.filter((l) => isExpired(l.expires_at) && l.is_active).length,
       deactivated: licenses.filter((l) => !l.is_active).length,
     }),
-    [licenses]
+    [licenses],
   )
 
   const filtered = useMemo(
@@ -90,19 +103,18 @@ export default function LicensesPage() {
           (filter === 'deactivated' && !l.is_active)
         return matchesSearch && matchesFilter
       }),
-    [licenses, search, filter]
+    [licenses, search, filter],
   )
 
   const call = async (url: string, body: Record<string, unknown>, confirmMsg?: string) => {
     if (confirmMsg && !confirm(confirmMsg)) return
     setBusy(true)
-    setMsg('')
     try {
       const res = await adminFetch<{ message?: string }>(url, { method: 'POST', body: JSON.stringify(body) })
-      setMsg(res.message ?? 'Done')
+      say(res.message ?? 'Done')
       reload()
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Action failed')
+      say(e instanceof Error ? e.message : 'Action failed')
     } finally {
       setBusy(false)
     }
@@ -126,7 +138,7 @@ export default function LicensesPage() {
       setGenCount('1')
       reload()
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Generation failed')
+      say(e instanceof Error ? e.message : 'Generation failed')
     } finally {
       setBusy(false)
     }
@@ -149,221 +161,219 @@ export default function LicensesPage() {
     setEditType(l.type)
   }
 
+  const actionsFor = (l: License): RowAction[] => {
+    const list: RowAction[] = []
+    if (l.is_active && PLAN_TOTAL[l.type] && l.machine_id)
+      list.push({ label: 'Record payment', tone: 'ok', disabled: busy, onSelect: () => handleRecordPayment(l) })
+    list.push({ label: 'Edit details', onSelect: () => openEdit(l) })
+    list.push({ label: 'Copy key', onSelect: () => copyText(l.key, say, 'Key copied') })
+    if (l.machine_id)
+      list.push({
+        label: 'Unbind from device',
+        tone: 'warn',
+        disabled: busy,
+        onSelect: () =>
+          call(
+            '/api/keys/unbind',
+            { key: l.key },
+            `Release ${l.key} from its current machine?\n\nThe customer will be able to activate it on a different computer.`,
+          ),
+      })
+    if (l.is_active)
+      list.push({
+        label: 'Deactivate',
+        tone: 'bad',
+        disabled: busy,
+        onSelect: () => call('/api/keys/deactivate', { key: l.key }, `Deactivate ${l.key}?`),
+      })
+    else
+      list.push({
+        label: 'Reactivate',
+        tone: 'ok',
+        disabled: busy,
+        onSelect: () => call('/api/keys/reactivate', { key: l.key }, `Reactivate ${l.key}?`),
+      })
+    if (!l.machine_id && !l.activated_at)
+      list.push({
+        label: 'Delete key',
+        tone: 'bad',
+        disabled: busy,
+        onSelect: () => call('/api/keys/delete', { key: l.key }, `Permanently delete unused key ${l.key}?`),
+      })
+    return list
+  }
+
   if (loading && !data) return <Spinner />
-  if (error) return <p className="text-red-400">{error}</p>
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Licenses</h1>
-          <p className="text-sm text-gray-500">{filtered.length} of {licenses.length} keys</p>
-        </div>
-        <Button onClick={() => { setGenOpen(true); setGenResult([]) }}>+ Generate Keys</Button>
-      </div>
+    <Page>
+      <PageHeader title="Licenses" sub={`${filtered.length} of ${licenses.length} keys`}>
+        <Button
+          icon={Plus}
+          onClick={() => {
+            setGenOpen(true)
+            setGenResult([])
+          }}
+        >
+          Generate keys
+        </Button>
+      </PageHeader>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-        <StatCard label="Total Keys" value={stats.total} />
-        <StatCard label="Active" value={stats.active} color="text-green-400" />
-        <StatCard label="Unused" value={stats.unused} color="text-yellow-400" />
-        <StatCard label="Expired" value={stats.expired} color="text-orange-400" />
-        <StatCard label="Deactivated" value={stats.deactivated} color="text-red-400" />
-      </div>
-
-      {msg && (
-        <Card className="p-3 px-4">
-          <p className="text-sm text-gray-300">{msg}</p>
-        </Card>
-      )}
-
-      <div className="flex gap-2 flex-wrap">
-        <Input value={search} onChange={setSearch} placeholder="Search key, customer, notes…" className="w-72" />
-        <Select value={filter} onChange={setFilter}>
-          <option value="all">All licenses</option>
-          <option value="active">Active</option>
-          <option value="unused">Unused</option>
-          <option value="expired">Expired</option>
-          <option value="deactivated">Deactivated</option>
-        </Select>
+      <div className="flex flex-wrap items-center gap-3">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search key, customer, notes"
+          className="w-full sm:w-80"
+        />
+        <Segmented
+          id="lic-filter"
+          label="Filter licenses"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { id: 'all', label: `All ${stats.total}` },
+            { id: 'active', label: `Active ${stats.active}` },
+            { id: 'unused', label: `Unused ${stats.unused}` },
+            { id: 'expired', label: `Expired ${stats.expired}` },
+            { id: 'deactivated', label: `Deactivated ${stats.deactivated}` },
+          ]}
+        />
       </div>
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-gray-400 text-xs uppercase tracking-wide border-b border-gray-800">
-                <th className="text-left px-5 py-3">Key</th>
-                <th className="text-left px-5 py-3">Customer</th>
-                <th className="text-left px-5 py-3">Type</th>
-                <th className="text-left px-5 py-3">Status</th>
-                <th className="text-left px-5 py-3">Device</th>
-                <th className="text-left px-5 py-3">Expires</th>
-                <th className="text-left px-5 py-3">Installments</th>
-                <th className="px-5 py-3"></th>
+        <div className={tableCls.wrap}>
+          <table className={tableCls.table}>
+            <thead className={tableCls.head}>
+              <tr>
+                <th className={tableCls.th}>Key</th>
+                <th className={tableCls.th}>Customer</th>
+                <th className={tableCls.th}>Type</th>
+                <th className={tableCls.th}>Status</th>
+                <th className={tableCls.th}>Device</th>
+                <th className={tableCls.th}>Expires</th>
+                <th className={tableCls.th}>Installments</th>
+                <th className={tableCls.th}>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((l) => (
-                <tr key={l.id} className="border-b border-gray-800/70 hover:bg-gray-800/40 transition-colors">
-                  <td className="px-5 py-3">
+                <tr key={l.id} className={tableCls.row}>
+                  <td className="px-5 py-3.5">
                     <button
-                      onClick={() => navigator.clipboard.writeText(l.key)}
-                      title="Click to copy"
-                      className="font-mono text-xs text-blue-300 hover:text-blue-200"
+                      type="button"
+                      onClick={() => copyText(l.key, say, 'Key copied')}
+                      title="Copy key"
+                      className="group inline-flex items-center gap-1.5 rounded-md font-mono text-xs text-foreground hover:text-accent"
                     >
                       {l.key}
+                      <Copy
+                        className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                        aria-hidden="true"
+                      />
                     </button>
                   </td>
-                  <td className="px-5 py-3 text-gray-300 text-xs">
-                    {l.customer_name ?? <span className="text-gray-600">—</span>}
-                    {l.notes && <div className="text-gray-600 truncate max-w-40">{l.notes}</div>}
+                  <td className="px-5 py-3.5 text-foreground text-xs">
+                    {l.customer_name ?? <span className="text-faint">-</span>}
+                    {l.notes && <div className="text-faint truncate max-w-40">{l.notes}</div>}
                   </td>
-                  <td className="px-5 py-3">
+                  <td className="px-5 py-3.5">
                     <Badge className={TYPE_STYLE[l.type] ?? ''}>{TYPE_LABEL[l.type] ?? l.type}</Badge>
                   </td>
-                  <td className="px-5 py-3">{statusBadge(l)}</td>
-                  <td className="px-5 py-3 text-xs">
+                  <td className="px-5 py-3.5">{statusBadge(l)}</td>
+                  <td className="px-5 py-3.5 text-xs">
                     {l.machine_id ? (
-                      <Link href={`/installations/${l.machine_id}`} className="text-gray-300 hover:text-blue-400">
+                      <Link href={`/installations/${l.machine_id}`} className="text-foreground hover:text-accent">
                         {l.nickname ?? l.hostname ?? `${l.machine_id.slice(0, 10)}…`}
                       </Link>
                     ) : (
-                      <span className="text-gray-600">Unbound</span>
+                      <span className="text-faint">Unbound</span>
                     )}
                   </td>
-                  <td className="px-5 py-3 text-xs">
+                  <td className="px-5 py-3.5 text-xs">
                     {l.type === 'lifetime' ? (
-                      <span className="text-purple-300">Never</span>
+                      <span className="text-violet">Never</span>
                     ) : l.expires_at ? (
-                      <span className={isExpired(l.expires_at) ? 'text-orange-400' : 'text-gray-400'}>
+                      <span className={isExpired(l.expires_at) ? 'text-alert' : 'text-muted-foreground'}>
                         {fmtDate(l.expires_at)}
                       </span>
                     ) : (
-                      <span className="text-gray-600">On activation</span>
+                      <span className="text-faint">On activation</span>
                     )}
                   </td>
-                  <td className="px-5 py-3 text-xs w-32">
+                  <td className="px-5 py-3.5 text-xs w-32">
                     {PLAN_TOTAL[l.type] ? (
                       <>
-                        <span className="text-gray-300">
+                        <span className="text-foreground">
                           {l.installments_paid ?? 0} / {PLAN_TOTAL[l.type]} paid
                         </span>
                         <Meter
                           pct={((l.installments_paid ?? 0) / PLAN_TOTAL[l.type]) * 100}
-                          color="bg-green-500"
+                          color="bg-ok"
                           className="mt-1"
                         />
                       </>
                     ) : (
-                      <span className="text-gray-600">—</span>
+                      <span className="text-faint">-</span>
                     )}
                   </td>
-                  <td className="px-5 py-3">
-                    <div className="flex flex-col gap-1 items-start text-xs">
-                      {l.is_active && PLAN_TOTAL[l.type] && l.machine_id && (
-                        <button
-                          onClick={() => handleRecordPayment(l)}
-                          disabled={busy}
-                          className="text-green-400 hover:text-green-300 font-medium whitespace-nowrap"
-                        >
-                          + Record Payment
-                        </button>
-                      )}
-                      <button onClick={() => openEdit(l)} className="text-gray-400 hover:text-white">
-                        Edit
-                      </button>
-                      {l.machine_id && (
-                        <button
-                          onClick={() =>
-                            call(
-                              '/api/keys/unbind',
-                              { key: l.key },
-                              `Release ${l.key} from its current machine?\n\nThe customer will be able to activate it on a different computer.`
-                            )
-                          }
-                          disabled={busy}
-                          className="text-yellow-400 hover:text-yellow-300"
-                        >
-                          Unbind
-                        </button>
-                      )}
-                      {l.is_active ? (
-                        <button
-                          onClick={() => call('/api/keys/deactivate', { key: l.key }, `Deactivate ${l.key}?`)}
-                          disabled={busy}
-                          className="text-red-400 hover:text-red-300"
-                        >
-                          Deactivate
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => call('/api/keys/reactivate', { key: l.key }, `Reactivate ${l.key}?`)}
-                          disabled={busy}
-                          className="text-green-400 hover:text-green-300"
-                        >
-                          Reactivate
-                        </button>
-                      )}
-                      {!l.machine_id && !l.activated_at && (
-                        <button
-                          onClick={() =>
-                            call('/api/keys/delete', { key: l.key }, `Permanently delete unused key ${l.key}?`)
-                          }
-                          disabled={busy}
-                          className="text-gray-500 hover:text-red-400"
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </div>
+                  <td className="px-3 py-3 text-right">
+                    <RowMenu label={`Actions for ${l.key}`} actions={actionsFor(l)} />
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {filtered.length === 0 && <EmptyState>No licenses match these filters.</EmptyState>}
+          {filtered.length === 0 && (
+            <EmptyState icon={KeyRound}>
+              {licenses.length
+                ? 'No licenses match these filters.'
+                : 'No keys yet. Generate the first one with the button above.'}
+            </EmptyState>
+          )}
         </div>
       </Card>
 
       {/* Generate modal */}
       <Modal open={genOpen} onClose={() => setGenOpen(false)} title="Generate license keys">
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs text-gray-500 block mb-1">Type</label>
-              <Select value={genType} onChange={setGenType} className="w-full">
+          <div className="grid grid-cols-[1fr_96px] gap-3">
+            <Field label="Type">
+              <Select value={genType} onChange={setGenType}>
                 <option value="lifetime">Lifetime (full payment)</option>
                 <option value="6month">6-Month Plan (6 installments)</option>
                 <option value="1year">1-Year Plan (12 installments)</option>
               </Select>
-            </div>
-            <div>
-              <label className="text-xs text-gray-500 block mb-1">Count</label>
-              <Input type="number" min={1} max={50} value={genCount} onChange={setGenCount} className="w-full" />
-            </div>
+            </Field>
+            <Field label="Count">
+              <Input type="number" min={1} max={50} value={genCount} onChange={setGenCount} />
+            </Field>
           </div>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Customer name</label>
-            <Input value={genCustomer} onChange={setGenCustomer} placeholder="Optional" className="w-full" />
-          </div>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Notes</label>
-            <Input value={genNotes} onChange={setGenNotes} placeholder="Optional" className="w-full" />
-          </div>
+          <Field label="Customer name" hint="Optional">
+            <Input value={genCustomer} onChange={setGenCustomer} />
+          </Field>
+          <Field label="Notes" hint="Optional">
+            <Input value={genNotes} onChange={setGenNotes} />
+          </Field>
 
           {genResult.length > 0 && (
-            <div className="bg-gray-800 rounded-lg p-4 space-y-2">
-              <div className="flex justify-between items-center">
-                <p className="text-xs text-gray-400 uppercase tracking-wide">Generated — send to customer</p>
-                <button
-                  onClick={() => navigator.clipboard.writeText(genResult.join('\n'))}
-                  className="text-xs text-gray-400 hover:text-white"
+            <div className="rounded-2xl bg-accent-soft p-4 space-y-2">
+              <div className="flex justify-between items-center gap-3">
+                <p className="text-xs font-medium text-foreground">Shown once. Send these to the customer now.</p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={Copy}
+                  onClick={() => copyText(genResult.join('\n'), say, 'Keys copied')}
                 >
                   Copy all
-                </button>
+                </Button>
               </div>
               {genResult.map((k) => (
-                <code key={k} className="block text-green-400 font-mono text-sm">
+                <code key={k} className="block text-foreground font-mono text-sm">
                   {k}
                 </code>
               ))}
@@ -384,29 +394,30 @@ export default function LicensesPage() {
       {/* Edit modal */}
       <Modal open={!!editing} onClose={() => setEditing(null)} title={`Edit ${editing?.key ?? ''}`}>
         <div className="space-y-4">
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Customer name</label>
-            <Input value={editCustomer} onChange={setEditCustomer} className="w-full" />
-          </div>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Notes</label>
-            <Input value={editNotes} onChange={setEditNotes} className="w-full" />
-          </div>
-          <div>
-            <label className="text-xs text-gray-500 block mb-1">Plan type</label>
-            <Select value={editType} onChange={setEditType} className="w-full">
+          <Field label="Customer name">
+            <Input value={editCustomer} onChange={setEditCustomer} />
+          </Field>
+          <Field label="Notes">
+            <Input value={editNotes} onChange={setEditNotes} />
+          </Field>
+          <Field
+            label="Plan type"
+            hint={
+              editing && editType !== editing.type ? (
+                <span className="text-warn">
+                  {editType === 'lifetime'
+                    ? 'Changing to Lifetime clears the expiry date.'
+                    : 'Changing plan resets the expiry to 30 days from now, if already activated.'}
+                </span>
+              ) : undefined
+            }
+          >
+            <Select value={editType} onChange={setEditType}>
               <option value="lifetime">Lifetime</option>
               <option value="6month">6-Month Plan</option>
               <option value="1year">1-Year Plan</option>
             </Select>
-            {editing && editType !== editing.type && (
-              <p className="text-xs text-yellow-400 mt-1">
-                {editType === 'lifetime'
-                  ? 'Changing to Lifetime clears the expiry date.'
-                  : 'Changing plan resets the expiry to 30 days from now (if already activated).'}
-              </p>
-            )}
-          </div>
+          </Field>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setEditing(null)}>
               Cancel
@@ -428,6 +439,8 @@ export default function LicensesPage() {
           </div>
         </div>
       </Modal>
-    </div>
+
+      <Toast toast={toast} />
+    </Page>
   )
 }

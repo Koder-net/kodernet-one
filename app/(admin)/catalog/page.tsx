@@ -1,8 +1,26 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { usePolling } from '@/components/hooks'
-import { Card, StatCard, Badge, Button, Modal, Spinner, EmptyState, adminFetch } from '@/components/ui'
+import { BookOpen, CheckCircle2, History, RefreshCw, TriangleAlert } from 'lucide-react'
+import {
+  Card,
+  CardHeader,
+  Badge,
+  Button,
+  Modal,
+  Spinner,
+  RowsLoading,
+  EmptyState,
+  adminFetch,
+  Page,
+  PageHeader,
+  ErrorState,
+  Segmented,
+  Toast,
+  useToast,
+  tableCls,
+} from '@/components/ui'
 import { fmtColombo, fmtMoney } from '@/lib/format.ts'
 
 interface Item {
@@ -57,13 +75,25 @@ interface ImportAnswer {
 }
 
 function IssueList({ issues }: { issues: Issue[] }) {
-  if (issues.length === 0) return <p className="text-sm text-gray-500">No problems found.</p>
+  if (issues.length === 0)
+    return (
+      <p className="flex items-center gap-2 text-sm text-ok">
+        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+        No problems found.
+      </p>
+    )
   return (
-    <ul className="space-y-1 text-sm text-yellow-300">
+    <ul className="space-y-2 text-sm">
       {issues.map((issue, index) => (
-        <li key={index}>
-          {issue.tab}
-          {issue.rowNumber > 0 && `, row ${issue.rowNumber}`}: {issue.reason}
+        <li key={index} className="flex gap-2.5 rounded-xl bg-warn/10 px-3 py-2">
+          <TriangleAlert className="mt-0.5 h-4 w-4 flex-none text-warn" aria-hidden="true" />
+          <span>
+            <span className="font-medium text-foreground">
+              {issue.tab}
+              {issue.rowNumber > 0 && `, row ${issue.rowNumber}`}
+            </span>
+            <span className="block text-muted-foreground">{issue.reason}</span>
+          </span>
         </li>
       ))}
     </ul>
@@ -71,40 +101,46 @@ function IssueList({ issues }: { issues: Issue[] }) {
 }
 
 function HistoryTable({ rows, showName }: { rows: HistoryRow[]; showName: boolean }) {
-  if (rows.length === 0) return <EmptyState>No price history yet.</EmptyState>
+  if (rows.length === 0) return <EmptyState icon={History}>No price history yet.</EmptyState>
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="text-gray-400 text-xs uppercase tracking-wide border-b border-gray-800">
-          {showName && <th className="text-left px-5 py-3">Item</th>}
-          <th className="text-right px-5 py-3">From</th>
-          <th className="text-right px-5 py-3">To</th>
-          <th className="text-left px-5 py-3">When</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.id} className="border-b border-gray-800/70">
-            {showName && <td className="px-5 py-2 text-gray-300">{row.name}</td>}
-            <td className="px-5 py-2 text-right tabular-nums text-gray-500">
-              {row.old_price === null ? 'new item' : fmtMoney(row.old_price)}
-            </td>
-            <td className="px-5 py-2 text-right tabular-nums">{fmtMoney(row.new_price)}</td>
-            <td className="px-5 py-2 text-xs text-gray-500">{fmtColombo(row.changed_at)}</td>
+    <div className={tableCls.wrap}>
+      <table className={tableCls.table}>
+        <thead className={tableCls.head}>
+          <tr>
+            {showName && <th className={tableCls.th}>Item</th>}
+            <th className={`${tableCls.th} text-right`}>From</th>
+            <th className={`${tableCls.th} text-right`}>To</th>
+            <th className={tableCls.th}>When</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id} className="border-t border-border">
+              {showName && <td className="px-5 py-2 text-foreground">{row.name}</td>}
+              <td className="px-5 py-2 text-right tabular-nums text-muted-foreground">
+                {row.old_price === null ? 'new item' : fmtMoney(row.old_price)}
+              </td>
+              <td className="px-5 py-2 text-right tabular-nums font-medium">{fmtMoney(row.new_price)}</td>
+              <td className="px-5 py-2 text-xs text-muted-foreground">{fmtColombo(row.changed_at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
 function ItemHistory({ item }: { item: Item }) {
-  const { data, loading, error } = usePolling<{ history: HistoryRow[] }>(
-    `/api/admin/catalog?item=${encodeURIComponent(item.id)}`
+  const { data, loading, error, reload } = usePolling<{
+    history: HistoryRow[]
+  }>(`/api/admin/catalog?item=${encodeURIComponent(item.id)}`)
+  if (loading && !data) return <RowsLoading />
+  if (error) return <ErrorState message={error} onRetry={reload} />
+  return (
+    <div className="-mx-6">
+      <HistoryTable rows={data?.history ?? []} showName={false} />
+    </div>
   )
-  if (loading && !data) return <Spinner />
-  if (error) return <p className="text-red-400">{error}</p>
-  return <HistoryTable rows={data?.history ?? []} showName={false} />
 }
 
 export default function CatalogPage() {
@@ -112,11 +148,13 @@ export default function CatalogPage() {
   const [selected, setSelected] = useState<Item | null>(null)
   const [preview, setPreview] = useState<ImportAnswer | null>(null)
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
+  const [kind, setKind] = useState<'all' | 'software' | 'hardware'>('all')
+  const [toast, say] = useToast()
+  const allItems = useMemo(() => data?.items ?? [], [data])
+  const shown = useMemo(() => allItems.filter((i) => kind === 'all' || i.kind === kind), [allItems, kind])
 
   const runImport = async (commit: boolean) => {
     setBusy(true)
-    setMsg('')
     try {
       const answer = await adminFetch<ImportAnswer>('/api/admin/catalog/import', {
         method: 'POST',
@@ -124,108 +162,140 @@ export default function CatalogPage() {
       })
       if (commit) {
         setPreview(null)
-        setMsg(
+        say(
           `Imported ${answer.items.length} items: ${answer.changes.added.length} new, ` +
-            `${answer.changes.priceChanged.length} price changes.`
+            `${answer.changes.priceChanged.length} price changes.`,
         )
         reload()
       } else {
         setPreview(answer)
       }
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Import failed')
+      say(e instanceof Error ? e.message : 'Import failed')
     } finally {
       setBusy(false)
     }
   }
 
   if (loading && !data) return <Spinner />
-  if (error) return <p className="text-red-400">{error}</p>
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />
 
-  const items = data?.items ?? []
+  const items = allItems
   const lastRun = data?.lastRun ?? null
+  const software = items.filter((i) => i.kind === 'software').length
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-end justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Catalog</h1>
-          <p className="text-sm text-gray-500">Selling prices, imported from the price sheet</p>
-        </div>
-        <Button onClick={() => runImport(false)} disabled={busy}>
-          {busy ? 'Working…' : 'Check the sheet'}
+    <Page>
+      <PageHeader title="Catalog" sub="Selling prices, imported from the Kodernet POS price sheet.">
+        <Button icon={RefreshCw} onClick={() => runImport(false)} disabled={busy}>
+          {busy ? 'Checking…' : 'Check the sheet'}
         </Button>
-      </div>
+      </PageHeader>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-        <StatCard label="Software" value={items.filter((i) => i.kind === 'software').length} />
-        <StatCard label="Hardware" value={items.filter((i) => i.kind === 'hardware').length} />
-        <StatCard
-          label="Last import"
-          value={<span className="text-lg">{lastRun ? fmtColombo(lastRun.created_at) : 'Never'}</span>}
-          sub={lastRun && `${lastRun.items_added} new, ${lastRun.prices_changed} price changes`}
-        />
-      </div>
-
-      {msg && (
-        <Card className="p-3 px-4">
-          <p className="text-sm text-gray-300">{msg}</p>
-        </Card>
-      )}
-
-      <Card className="overflow-hidden">
-        {items.length === 0 ? (
-          <EmptyState>No items yet. Check the sheet, then import it.</EmptyState>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-gray-400 text-xs uppercase tracking-wide border-b border-gray-800">
-                  <th className="text-left px-5 py-3">Item</th>
-                  <th className="text-left px-5 py-3">Kind</th>
-                  <th className="text-right px-5 py-3">Price</th>
-                  <th className="text-left px-5 py-3">Updated</th>
-                  <th className="px-5 py-3"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr key={item.id} className="border-b border-gray-800/70 hover:bg-gray-800/40">
-                    <td className="px-5 py-3">
-                      <div className="text-gray-200">{item.name}</div>
-                      {item.description && (
-                        <div className="text-xs text-gray-600 whitespace-pre-line">{item.description}</div>
-                      )}
-                    </td>
-                    <td className="px-5 py-3">
-                      <Badge className="text-gray-300 bg-gray-500/15 ring-1 ring-gray-500/30">
-                        {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
-                      </Badge>
-                    </td>
-                    <td className="px-5 py-3 text-right tabular-nums whitespace-nowrap">{fmtMoney(item.price)}</td>
-                    <td className="px-5 py-3 text-xs text-gray-500">{fmtColombo(item.updated_at)}</td>
-                    <td className="px-5 py-3 text-right">
-                      <Button variant="ghost" onClick={() => setSelected(item)}>
-                        History
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <div className="grid gap-3 sm:gap-4 xl:grid-cols-12">
+        <Card className="overflow-hidden xl:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-5 pb-4">
+            <CardHeader title="Items" sub={`${shown.length} of ${items.length}`} />
+            <Segmented
+              id="cat-kind"
+              label="Filter by kind"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { id: 'all', label: 'All' },
+                { id: 'software', label: `Software ${software}` },
+                {
+                  id: 'hardware',
+                  label: `Hardware ${items.length - software}`,
+                },
+              ]}
+            />
           </div>
-        )}
-      </Card>
+          {items.length === 0 ? (
+            <EmptyState icon={BookOpen}>No items yet. Check the sheet, then import it.</EmptyState>
+          ) : (
+            <div className={tableCls.wrap}>
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Item</th>
+                    <th className={tableCls.th}>Kind</th>
+                    <th className={`${tableCls.th} text-right`}>Price</th>
+                    <th className={tableCls.th}>Updated</th>
+                    <th className={tableCls.th}>
+                      <span className="sr-only">History</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((item) => (
+                    <tr key={item.id} className={tableCls.row}>
+                      <td className="px-5 py-3.5 max-w-[360px]">
+                        <div className="font-medium text-foreground">{item.name}</div>
+                        {item.description && (
+                          <div className="mt-0.5 text-xs text-faint line-clamp-2" title={item.description}>
+                            {item.description}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <Badge
+                          className={
+                            item.kind === 'software'
+                              ? 'text-accent bg-accent-soft'
+                              : 'text-muted-foreground bg-faint/15'
+                          }
+                        >
+                          {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
+                        </Badge>
+                      </td>
+                      <td className="px-5 py-3.5 text-right tabular-nums font-semibold whitespace-nowrap">
+                        {fmtMoney(item.price)}
+                      </td>
+                      <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
+                        {fmtColombo(item.updated_at)}
+                      </td>
+                      <td className="px-3 py-3.5 text-right">
+                        <Button size="sm" variant="ghost" icon={History} onClick={() => setSelected(item)}>
+                          History
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
 
-      <Card className="p-5 space-y-2">
-        <h2 className="font-semibold">Problems in the last import</h2>
-        {lastRun ? <IssueList issues={lastRun.issues} /> : <p className="text-sm text-gray-500">No import yet.</p>}
-      </Card>
+        <div className="flex flex-col gap-3 sm:gap-4 xl:col-span-4">
+          <Card className="hero-card p-5">
+            <p className="text-sm font-medium text-white/85">Last import</p>
+            <p className="mt-3 text-2xl font-semibold tracking-[-0.025em]">
+              {lastRun ? fmtColombo(lastRun.created_at) : 'Never'}
+            </p>
+            <p className="mt-1.5 text-xs text-brand-300">
+              {lastRun
+                ? `${lastRun.items_seen} items read, ${lastRun.items_added} new, ${lastRun.prices_changed} price changes`
+                : 'Check the sheet to see what an import would bring in.'}
+            </p>
+          </Card>
 
-      <Card className="overflow-hidden">
-        <h2 className="font-semibold px-5 pt-5">Recent price changes</h2>
-        <HistoryTable rows={data?.history ?? []} showName />
-      </Card>
+          <Card className="p-5">
+            <CardHeader title="Problems in the last import" className="mb-3" />
+            {lastRun ? (
+              <IssueList issues={lastRun.issues} />
+            ) : (
+              <p className="text-sm text-muted-foreground">No import yet.</p>
+            )}
+          </Card>
+
+          <Card className="flex-1 overflow-hidden">
+            <CardHeader title="Recent price changes" className="px-5 pb-3 pt-5" />
+            <HistoryTable rows={data?.history ?? []} showName />
+          </Card>
+        </div>
+      </div>
 
       <Modal open={selected !== null} onClose={() => setSelected(null)} title={selected?.name ?? ''}>
         {selected && <ItemHistory item={selected} />}
@@ -234,32 +304,42 @@ export default function CatalogPage() {
       <Modal open={preview !== null} onClose={() => setPreview(null)} title="What an import would change">
         {preview && (
           <div className="space-y-4 text-sm">
-            <p className="text-gray-300">
+            <p className="text-foreground">
               {preview.items.length} items in the sheet: {preview.changes.added.length} new,{' '}
               {preview.changes.priceChanged.length} price changes, {preview.changes.detailsChanged.length} other
               changes, {preview.changes.unchanged} unchanged.
             </p>
             {preview.changes.priceChanged.length > 0 && (
-              <ul className="space-y-1">
+              <ul className="divide-y divide-border rounded-2xl bg-surface px-4">
                 {preview.changes.priceChanged.map((change) => (
-                  <li key={change.code}>
-                    {change.code}: {fmtMoney(change.from)} to {fmtMoney(change.to)}
+                  <li key={change.code} className="flex flex-wrap justify-between gap-2 py-2">
+                    <span className="text-foreground">{change.code}</span>
+                    <span className="tabular-nums text-muted-foreground">
+                      {fmtMoney(change.from)} to <b className="font-semibold text-foreground">{fmtMoney(change.to)}</b>
+                    </span>
                   </li>
                 ))}
               </ul>
             )}
             {preview.changes.notInSheet.length > 0 && (
-              <p className="text-gray-500">
+              <p className="text-muted-foreground">
                 Stored but not in the sheet, so left as they are: {preview.changes.notInSheet.join(', ')}
               </p>
             )}
             <IssueList issues={preview.issues} />
-            <Button onClick={() => runImport(true)} disabled={busy || preview.items.length === 0}>
-              {busy ? 'Importing…' : 'Import now'}
-            </Button>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="secondary" onClick={() => setPreview(null)}>
+                Cancel
+              </Button>
+              <Button onClick={() => runImport(true)} disabled={busy || preview.items.length === 0}>
+                {busy ? 'Importing…' : 'Import now'}
+              </Button>
+            </div>
           </div>
         )}
       </Modal>
-    </div>
+
+      <Toast toast={toast} />
+    </Page>
   )
 }

@@ -1,26 +1,178 @@
 @import "tailwindcss";
 
+/* Dark mode follows a `dark` class on <html>, set before paint by the script in app/layout.tsx. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Kodernet One theme tokens. The palette comes from the Kodernet logo: forest
+ * green (#324238) fading to lime (#b8d45a). Every page uses these semantic names,
+ * never raw gray or blue utilities, so both themes stay in step.
+ *
+ * Surfaces, from back to front: background (the window), surface (sidebar, top bar,
+ * page well), card (content on the well).
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --brand-950: #1c2620;
+  --brand-900: #26332b;
+  --brand-800: #324238;
+  --brand-700: #3f5a45;
+  --brand-600: #557a4c;
+  --brand-400: #9cbf5a;
+  --brand-300: #b8d45a;
+
+  --background: #e8ebe8;
+  --surface: #f4f6f4;
+  --card: #fdfdfc;
+  --field: #f4f6f4;
+  --foreground: #141b16;
+  --muted-foreground: #5d665f;
+  --faint: #6e7770;
+  --border: #e0e5e1;
+  --ring: #557a4c;
+
+  --accent: #3f5a45; /* links, marks, focus */
+  --accent-soft: #e6efdc; /* selected rows, hover fills */
+  --on-accent: #f2f7f0;
+
+  --ok: #2f7a44;
+  --warn: #9a6a06;
+  --alert: #b4541a;
+  --bad: #c23b3b;
+  --info: #2f55c9;
+  --violet: #7a4bc9;
+  --sky: #0e7490;
+
+  --chart-1: #557a4c;
+  --chart-grid: rgb(20 27 22 / 0.08);
+  --chart-axis: #6e7770;
+
+  --shadow-card: 0 1px 2px rgb(20 27 22 / 0.04), 0 8px 24px -12px rgb(20 27 22 / 0.1);
+  --shadow-pop: 0 0 0 1px var(--border), 0 24px 60px -20px rgb(20 27 22 / 0.35);
+  color-scheme: light;
+}
+
+.dark {
+  --background: #0a0e0b;
+  --surface: #111712;
+  --card: #172019;
+  --field: #111712;
+  --foreground: #e7eee9;
+  --muted-foreground: #9ba69f;
+  --faint: #86918a;
+  --border: #243029;
+  --ring: #9cbf5a;
+
+  --accent: #b8d45a;
+  --accent-soft: rgb(156 191 90 / 0.14);
+  --on-accent: #f2f7f0;
+
+  --ok: #7fd49a;
+  --warn: #f0c45a;
+  --alert: #f0a26a;
+  --bad: #f39191;
+  --info: #9db3ff;
+  --violet: #c7a9ff;
+  --sky: #7dd3e8;
+
+  --chart-1: #9cbf5a;
+  --chart-grid: rgb(231 238 233 / 0.08);
+  --chart-axis: #86918a;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 30px -16px rgb(0 0 0 / 0.7);
+  --shadow-pop: 0 0 0 1px var(--border), 0 24px 60px -20px rgb(0 0 0 / 0.8);
+  color-scheme: dark;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-field: var(--field);
   --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-faint: var(--faint);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-alert: var(--alert);
+  --color-bad: var(--bad);
+  --color-info: var(--info);
+  --color-violet: var(--violet);
+  --color-sky: var(--sky);
+  --color-brand-950: var(--brand-950);
+  --color-brand-900: var(--brand-900);
+  --color-brand-800: var(--brand-800);
+  --color-brand-700: var(--brand-700);
+  --color-brand-600: var(--brand-600);
+  --color-brand-400: var(--brand-400);
+  --color-brand-300: var(--brand-300);
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    background: var(--background);
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Numbers line up in every table and stat. */
+  table,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  /* Primary action: brand green, light text, AA contrast in both themes. */
+  .btn-primary {
+    color: var(--on-accent);
+    background: linear-gradient(180deg, var(--brand-700), var(--brand-900));
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, var(--brand-600), var(--brand-800));
+  }
+  /* The one card per page that carries the headline number. */
+  .hero-card {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    color: #f1f7f0;
+    background: linear-gradient(135deg, var(--brand-800) 0%, var(--brand-950) 100%);
+  }
+  .hero-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(90% 80% at 100% 100%, rgb(184 212 90 / 0.28), transparent 60%);
+  }
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--faint) 45%, transparent) transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
