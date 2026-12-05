@@ -16,6 +16,7 @@ import {
   ScrollText,
   Sun,
   TerminalSquare,
+  Truck,
   Users,
   X,
   type LucideIcon,
@@ -46,6 +47,7 @@ const NAV_GROUPS: { id: string; label: string; items: NavItem[] }[] = [
     label: 'Business',
     items: [
       { href: '/catalog', label: 'Catalog', icon: BookOpen },
+      { href: '/suppliers', label: 'Suppliers', icon: Truck },
       { href: '/staff', label: 'Staff', icon: Users },
     ],
   },
