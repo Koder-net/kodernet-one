@@ -331,13 +331,13 @@ These six endpoints are called by installed desktop POS builds. They are unauthe
 
 1. Read Sections 0 to 7 and Section 11. Read the Section 4 decisions your task depends on, and the Section 12 lessons for its area.
 2. Run Step 0 (Section 3) if you have not done it in this clone.
-3. Run `git status`. If there are changes you did not make, stop and add a question to Section 10.
+3. Run `git status`. Confirm you are on `main`. If there are changes you did not make, stop and add a question to Section 10.
 4. Pick one task from Section 8 where:
    - it has no row in Section 11, or its row is `reopened`,
    - every task in its `Needs` column is `done`,
    - no decision in its `Blocked by` column is `open`, and no question in that column is unanswered.
-5. Claim it. Add a row to Section 11 with status `claimed`, your agent id, and the current UTC time. A claimed row is the lock. Do not work on a task someone else has claimed. A claim older than 24 hours with no commits on its branch may be taken over. Set the row to `reopened` and note the takeover.
-6. Create an isolated workspace: `git worktree add ../kodernet-one-<ID> -b task/<ID>`. Work there. Run `npm install` if `node_modules` is missing.
+5. Claim it. Add a row to Section 11 with status `claimed`, your agent id, and the current UTC time. A claimed row is the lock. Do not work on a task someone else has claimed. A claim older than 24 hours, with no commits or uncommitted changes for that task, may be taken over. Set the row to `reopened` and note the takeover.
+6. Work in the repository folder itself, `D:\KODERNET\kodernet-one` on the owner's computer, on the `main` branch (Q9). Do not create git worktrees, other folders or other branches. All agents share this one folder, so only one task is worked on at a time. Run `npm install` if `node_modules` is missing.
 
 Agent ids use the tool name, the date, and a letter, for example `claude-code-2026-12-06-a`.
 
@@ -355,8 +355,8 @@ Agent ids use the tool name, the date, and a letter, for example `claude-code-20
 2. Update your row in Section 11: status `ready`, the files you changed, the exact commands you ran with their results, and notes.
 3. Add any non-obvious lesson to Section 12.
 4. If you found new work, add it to Section 8 with the next free ID for its phase, for example `F20` or `L7`. Never renumber an existing ID.
-5. Commit on your task branch with a clear message. Do not push. Do not merge into `main`.
-6. The owner reviews the branch, runs `npm run check`, merges it, and then changes your row to `done`.
+5. Leave your changes uncommitted and ask the owner to approve them. After approval, commit on `main` with a clear message that includes the task ID. Stage only the files for your task. Do not push.
+6. The owner reviews the work, runs `npm run check`, and then changes your row to `done`. The owner does any push.
 
 ### 6.5 When you are blocked
 
@@ -518,6 +518,7 @@ Answered:
 | Q6 | Database layer: raw SQL or an ORM? | Raw SQL to Aiven PostgreSQL (D21). Recorded as D30. |
 | Q7 | Approve `pg` (node-postgres) as a runtime dependency, with `@types/pg` as a development dependency, for raw SQL to Aiven. | Approved 2026-12-05. See 5.9 and D30. |
 | Q8 | Link to the Google Sheet "Kodernet POS Prices". | https://docs.google.com/spreadsheets/d/1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4/edit?usp=sharing (Section 2). The ID goes in `.env.local`. |
+| Q9 | Where should agents work? | Owner, chat 2026-12-05: everything stays inside `D:\KODERNET\kodernet-one`, on the `main` branch only. No separate folders (git worktrees) and no other branches. Sections 6.2 and 6.4 were rewritten to match, with the owner's approval. |
 
 ## 11. Work ledger
 
@@ -527,8 +528,8 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 
 | ID | Status | Agent | Updated (UTC) | Files | Verified | Notes |
 |---|---|---|---|---|---|---|
-| Step 0 | ready | claude-code-2026-12-05-a | 2026-12-05 09:42 | `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`, `AGENTS.md` | `npm audit`: 0 vulnerabilities before and after install. `npm test` (0 tests), `npm run lint`, `npx tsc --noEmit`: exit 0. | Installed `pg` 8.23.1 and `@types/pg` 8.23.1 (Q7). Added `allowImportingTsExtensions`, `test` and `check` scripts, `!.env.example`. Not committed. |
-| F18 | claimed | claude-code-2026-12-05-a | 2026-12-05 09:46 | — | — | — |
+| Step 0 | ready | claude-code-2026-12-05-a | 2026-12-05 09:42 | `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`, `AGENTS.md` | `npm audit`: 0 vulnerabilities before and after install. `npm test` (0 tests), `npm run lint`, `npx tsc --noEmit`: exit 0. | Installed `pg` 8.23.1 and `@types/pg` 8.23.1 (Q7). Added `allowImportingTsExtensions`, `test` and `check` scripts, `!.env.example`. Committed on `main` in `ba81986`. |
+| F18 | ready | claude-code-2026-12-05-a | 2026-12-05 09:53 | `lib/money.ts`, `lib/catalog/price-import.ts`, `db/catalog.sql`, `.env.example`, `tests/*.test.ts` (4), `tests/fixtures/*.csv` (2), `AGENTS.md` | `npm run check` (25 tests, lint, tsc) and `npm run build`: exit 0. `db/catalog.sql` not run against PostgreSQL (F6 does that). | Used proposed D9 (`applyMarkup`, applied nowhere). Fixtures follow the live sheet read on 2026-12-05, notes shortened. No new dependency. Moved into the main folder (Q9). Committed on `main` with owner approval, not pushed by the agent. Also rewrote 6.2 and 6.4 as the owner asked. |
 
 ### 11.2 Archive
 
@@ -538,7 +539,11 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 
 Agents add lessons here. Keep each one to a few lines, and say where you found it.
 
+- Work only in `D:\KODERNET\kodernet-one` on `main`. Do not create git worktrees, other folders or branches (Q9, 6.2).
 - The license-server code has never been built with dependencies. Expect errors on the first real run (F7).
+- On a fresh clone, `tsc` fails with `Cannot find name 'LayoutProps'` until Next.js has generated its types. Run `npx next typegen` before `npm run check`. CI needs this step too (F16). Found in F18.
+- A catalog item's `code` comes from its name, plus the condition for hardware. Renaming an item in the sheet therefore looks like a new item. Handle that in the import (F14). Found in F18.
+- `npm test` prints `MODULE_TYPELESS_PACKAGE_JSON` warnings because `package.json` has no `type`. Tests still run and pass (F18).
 - `next.config.ts` turns on `cacheComponents`. Route files then cannot export `dynamic`, `revalidate`, `fetchCache` or `runtime`. Check ported routes and pages for this (F19). Found at Step 0 in the Next.js docs under `node_modules/next/dist/docs/`.
 - `npm install` warns that ESLint 10 is outside the peer range of the plugins in `eslint-config-next` 16.5.0. Lint still exited 0 at Step 0. Suspect this first if lint crashes (F7).
 - `GET /api/installations` compares the admin secret with `!==` and skips `isAuthorized`. Fix it in F11. Confirm its callers first, because its response shape must not change.
