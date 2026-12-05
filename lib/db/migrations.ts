@@ -469,4 +469,42 @@ CREATE INDEX IF NOT EXISTS invoice_payments_invoice_idx
   ON invoice_payments (invoice_id)
 `,
   },
+  {
+    id: "finance-01-expense-categories",
+    sql: `
+CREATE TABLE IF NOT EXISTS expense_categories (
+  id         TEXT        PRIMARY KEY,
+  name       TEXT        NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "finance-02-expenses",
+    sql: `
+CREATE TABLE IF NOT EXISTS expenses (
+  id              TEXT          PRIMARY KEY,
+  category_id     TEXT          NOT NULL REFERENCES expense_categories (id),
+  description     TEXT          NOT NULL,
+  amount          NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  spent_on        DATE          NOT NULL,
+  status          TEXT          NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'reversed')),
+  created_by      TEXT          NOT NULL,
+  created_at      TIMESTAMPTZ   NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ   NOT NULL DEFAULT now(),
+  approved_by     TEXT,
+  approved_at     TIMESTAMPTZ,
+  reversed_by     TEXT,
+  reversed_at     TIMESTAMPTZ,
+  reversal_reason TEXT
+)
+`,
+  },
+  {
+    id: "finance-03-expenses-date-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS expenses_spent_on_idx
+  ON expenses (spent_on)
+`,
+  },
 ];

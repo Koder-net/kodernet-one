@@ -20,7 +20,7 @@ function copyOf(prefix: string): string[] {
   return statements(readFileSync(new URL(`../db/${prefix}.sql`, import.meta.url), "utf8"));
 }
 
-for (const prefix of ["fleet", "catalog", "staff", "hardware", "sales"]) {
+for (const prefix of ["fleet", "catalog", "staff", "hardware", "sales", "finance"]) {
   test(`the ${prefix} migrations match db/${prefix}.sql, statement for statement`, () => {
     const listed = MIGRATIONS.filter((m) => m.id.startsWith(`${prefix}-`)).flatMap((m) => statements(m.sql));
 
@@ -31,7 +31,7 @@ for (const prefix of ["fleet", "catalog", "staff", "hardware", "sales"]) {
 test("every db/*.sql file has migrations", () => {
   const files = readdirSync(new URL("../db/", import.meta.url)).filter((name) => name.endsWith(".sql"));
 
-  assert.deepEqual(files.sort(), ["catalog.sql", "fleet.sql", "hardware.sql", "sales.sql", "staff.sql"]);
+  assert.deepEqual(files.sort(), ["catalog.sql", "finance.sql", "fleet.sql", "hardware.sql", "sales.sql", "staff.sql"]);
 });
 
 test("each migration has a unique id and exactly one statement", () => {
