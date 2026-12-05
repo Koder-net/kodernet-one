@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   centsPlotRatio,
+  fmtColombo,
   fmtCompactRs,
+  fmtDate,
+  fmtDateTime,
   fmtMoney,
+  fmtShortDay,
   niceMaxCents,
   normalizeDbMoney,
   normalizeDbMoneyOrNull,
@@ -45,4 +49,23 @@ test("normalizeDbMoney and normalizeDbMoneyOrNull validate and format DB NUMERIC
   assert.equal(normalizeDbMoneyOrNull(null), null);
   assert.equal(normalizeDbMoneyOrNull("42.10"), "42.10");
   assert.throws(() => normalizeDbMoney("12.345"));
+});
+
+test("fmtDate, fmtDateTime, fmtShortDay, and fmtColombo format dates in Asia/Colombo", () => {
+  // 19:00 UTC is 00:30 the next day in Asia/Colombo (UTC+05:30).
+  const rollsIntoNextColomboDay = "2026-12-05T19:00:00.000Z";
+  assert.equal(fmtDate(rollsIntoNextColomboDay), "06 Dec 2026");
+  assert.equal(fmtShortDay(rollsIntoNextColomboDay), "06 Dec");
+  assert.equal(fmtDateTime(rollsIntoNextColomboDay), "06 Dec 2026, 00:30");
+  assert.equal(fmtColombo(rollsIntoNextColomboDay), "06 Dec 2026, 00:30");
+
+  // 18:29 UTC is 23:59 on the same day in Asia/Colombo.
+  const sameColomboDay = "2026-12-05T18:29:00.000Z";
+  assert.equal(fmtDate(sameColomboDay), "05 Dec 2026");
+  assert.equal(fmtDateTime(sameColomboDay), "05 Dec 2026, 23:59");
+
+  assert.equal(fmtDate(null), "—");
+  assert.equal(fmtDateTime(undefined), "—");
+  assert.equal(fmtShortDay(""), "—");
+  assert.equal(fmtDate("not-a-date"), "—");
 });

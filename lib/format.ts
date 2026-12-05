@@ -5,18 +5,40 @@ import { type Cents, formatRs, fromDbNumeric, toDbNumeric } from './money.ts'
 const ZERO = BigInt(0)
 const HUNDRED = BigInt(100)
 
+const COLOMBO_TZ = 'Asia/Colombo'
+
+function parseDate(d: string | null | undefined): Date | null {
+  if (!d) return null
+  const date = new Date(d)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
 export function fmtDate(d: string | null | undefined): string {
-  if (!d) return '—'
-  return new Date(d).toLocaleDateString('en-GB', {
+  const date = parseDate(d)
+  if (!date) return '—'
+  return date.toLocaleDateString('en-GB', {
+    timeZone: COLOMBO_TZ,
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   })
 }
 
+export function fmtShortDay(d: string | null | undefined): string {
+  const date = parseDate(d)
+  if (!date) return '—'
+  return date.toLocaleDateString('en-GB', {
+    timeZone: COLOMBO_TZ,
+    day: '2-digit',
+    month: 'short',
+  })
+}
+
 export function fmtDateTime(d: string | null | undefined): string {
-  if (!d) return '—'
-  return new Date(d).toLocaleString('en-GB', {
+  const date = parseDate(d)
+  if (!date) return '—'
+  return date.toLocaleString('en-GB', {
+    timeZone: COLOMBO_TZ,
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -27,15 +49,7 @@ export function fmtDateTime(d: string | null | undefined): string {
 
 /** Date and time in Sri Lanka, whatever zone the browser is in (AGENTS.md 5.2). */
 export function fmtColombo(d: string | null | undefined): string {
-  if (!d) return '—'
-  return new Date(d).toLocaleString('en-GB', {
-    timeZone: 'Asia/Colombo',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return fmtDateTime(d)
 }
 
 /** "3m ago", "2h ago", "5d ago" — compact relative time for log/heartbeat rows. */

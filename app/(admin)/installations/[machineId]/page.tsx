@@ -49,6 +49,7 @@ import {
   fmtDateTime,
   fmtRelative,
   fmtDate,
+  fmtShortDay,
   fmtMoney,
   fmtNumber,
   fmtBytes,
@@ -235,7 +236,7 @@ function InstallationDetail({ params }: PageProps) {
       : null
 
   const salesPoints: MoneyPoint[] = data.dailyStats.map((d) => ({
-    label: new Date(d.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
+    label: fmtShortDay(d.date),
     cents: fromDbNumeric(d.revenue),
     secondary: { label: 'Sales', value: fmtNumber(d.sales_count) },
   }))

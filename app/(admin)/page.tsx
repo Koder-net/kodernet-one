@@ -12,6 +12,7 @@ import {
   fmtNumber,
   fmtRelative,
   fmtDate,
+  fmtShortDay,
   fmtBytes,
   TYPE_LABEL,
   LEVEL_STYLE,
@@ -43,8 +44,6 @@ interface Overview {
   recentActions: { action: string; target: string | null; created_at: string }[]
 }
 
-const shortDay = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
-
 export default function DashboardPage() {
   const { data, loading, error, reload } = usePolling<Overview>('/api/admin/overview', 30_000)
 
@@ -53,13 +52,13 @@ export default function DashboardPage() {
   if (!data) return null
 
   const revenuePoints: MoneyPoint[] = data.revenueTrend.map((d) => ({
-    label: shortDay(d.date),
+    label: fmtShortDay(d.date),
     cents: fromDbNumeric(d.revenue),
     secondary: { label: 'Sales', value: fmtNumber(d.sales) },
   }))
 
   const activationPoints: Point[] = data.activationTrend.map((d) => ({
-    label: shortDay(d.date),
+    label: fmtShortDay(d.date),
     value: d.count,
   }))
 
