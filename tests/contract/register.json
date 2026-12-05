@@ -1,0 +1,145 @@
+{
+  "endpoint": "api/register",
+  "source": "pos-license-server 645fd12",
+  "cases": [
+    {
+      "name": "preflight",
+      "request": {
+        "method": "OPTIONS"
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type"
+        },
+        "body": null
+      },
+      "fetched": []
+    },
+    {
+      "name": "body that is not JSON",
+      "request": {
+        "method": "POST",
+        "rawBody": "{"
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type",
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": "Invalid body"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "no machine_id",
+      "request": {
+        "method": "POST",
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type",
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": "machine_id required"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "new installation, address unknown",
+      "request": {
+        "method": "POST",
+        "body": {
+          "machine_id": "m-1",
+          "hostname": "till-1",
+          "total_ram_gb": "8"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type",
+          "content-type": "application/json"
+        },
+        "body": {
+          "ok": true
+        }
+      },
+      "fetched": [
+        "http://ip-api.com/json/unknown?fields=status,country,city"
+      ]
+    },
+    {
+      "name": "public address is looked up",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "x-forwarded-for": "203.0.113.7"
+        },
+        "body": {
+          "machine_id": "m-1"
+        }
+      },
+      "geo": {
+        "status": "success",
+        "country": "Sri Lanka",
+        "city": "Colombo"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type",
+          "content-type": "application/json"
+        },
+        "body": {
+          "ok": true
+        }
+      },
+      "fetched": [
+        "http://ip-api.com/json/203.0.113.7?fields=status,country,city"
+      ]
+    },
+    {
+      "name": "private address is not looked up",
+      "request": {
+        "method": "POST",
+        "headers": {
+          "x-forwarded-for": "192.168.1.20"
+        },
+        "body": {
+          "machine_id": "m-1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type",
+          "content-type": "application/json"
+        },
+        "body": {
+          "ok": true
+        }
+      },
+      "fetched": []
+    }
+  ]
+}

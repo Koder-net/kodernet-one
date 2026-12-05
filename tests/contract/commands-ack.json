@@ -1,0 +1,113 @@
+{
+  "endpoint": "api/commands/ack",
+  "source": "pos-license-server 645fd12",
+  "cases": [
+    {
+      "name": "preflight",
+      "request": {
+        "method": "OPTIONS"
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, GET, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret"
+        },
+        "body": null
+      },
+      "fetched": []
+    },
+    {
+      "name": "body that is not JSON",
+      "request": {
+        "method": "POST",
+        "rawBody": "{"
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, GET, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": "Invalid body"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "no command_id",
+      "request": {
+        "method": "POST",
+        "body": {
+          "machine_id": "m-1"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, GET, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": "machine_id and command_id required"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "done",
+      "request": {
+        "method": "POST",
+        "body": {
+          "machine_id": "m-1",
+          "command_id": 5,
+          "success": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, GET, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "ok": true
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "failed",
+      "request": {
+        "method": "POST",
+        "body": {
+          "machine_id": "m-1",
+          "command_id": 5,
+          "success": false,
+          "result": "Not supported"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, GET, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "ok": true
+        }
+      },
+      "fetched": []
+    }
+  ]
+}

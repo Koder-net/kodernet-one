@@ -1,0 +1,339 @@
+{
+  "endpoint": "api/validate",
+  "source": "pos-license-server 645fd12",
+  "cases": [
+    {
+      "name": "preflight",
+      "request": {
+        "method": "OPTIONS"
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret"
+        },
+        "body": null
+      },
+      "fetched": []
+    },
+    {
+      "name": "body that is not JSON",
+      "request": {
+        "method": "POST",
+        "rawBody": "{"
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "valid": false,
+          "error": "Invalid request body"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "no machine_id",
+      "request": {
+        "method": "POST",
+        "body": {
+          "key": "BAKE-TEST-TEST-TEST-TEST"
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "valid": false,
+          "error": "key and machine_id are required"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "unknown key",
+      "request": {
+        "method": "POST",
+        "body": {
+          "key": "BAKE-TEST-TEST-TEST-TEST",
+          "machine_id": "m-1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "valid": false,
+          "error": "Invalid license key"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "deactivated key",
+      "request": {
+        "method": "POST",
+        "body": {
+          "key": "BAKE-TEST-TEST-TEST-TEST",
+          "machine_id": "m-1"
+        }
+      },
+      "db": [
+        {
+          "match": "FROM licenses",
+          "rows": [
+            {
+              "key": "BAKE-TEST-TEST-TEST-TEST",
+              "type": "lifetime",
+              "is_active": false,
+              "machine_id": null,
+              "expires_at": null
+            }
+          ]
+        }
+      ],
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "valid": false,
+          "error": "License has been deactivated"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "another machine",
+      "request": {
+        "method": "POST",
+        "body": {
+          "key": "BAKE-TEST-TEST-TEST-TEST",
+          "machine_id": "m-1"
+        }
+      },
+      "db": [
+        {
+          "match": "FROM licenses",
+          "rows": [
+            {
+              "key": "BAKE-TEST-TEST-TEST-TEST",
+              "type": "lifetime",
+              "is_active": true,
+              "machine_id": "m-2",
+              "expires_at": null
+            }
+          ]
+        }
+      ],
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "valid": false,
+          "error": "License is registered to a different machine"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "old fingerprint is rebound",
+      "request": {
+        "method": "POST",
+        "body": {
+          "key": "BAKE-TEST-TEST-TEST-TEST",
+          "machine_id": "m-1",
+          "legacy_machine_id": "mac-1"
+        }
+      },
+      "db": [
+        {
+          "match": "FROM licenses",
+          "rows": [
+            {
+              "key": "BAKE-TEST-TEST-TEST-TEST",
+              "type": "lifetime",
+              "is_active": true,
+              "machine_id": "mac-1",
+              "expires_at": null
+            }
+          ]
+        }
+      ],
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "valid": true,
+          "type": "lifetime",
+          "expires_at": null,
+          "locked": false,
+          "lock_reason": null
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "expired",
+      "request": {
+        "method": "POST",
+        "body": {
+          "key": "BAKE-TEST-TEST-TEST-TEST",
+          "machine_id": "m-1"
+        }
+      },
+      "db": [
+        {
+          "match": "FROM licenses",
+          "rows": [
+            {
+              "key": "BAKE-TEST-TEST-TEST-TEST",
+              "type": "6month",
+              "is_active": true,
+              "machine_id": "m-1",
+              "expires_at": "2020-01-01T00:00:00.000Z"
+            }
+          ]
+        }
+      ],
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "valid": false,
+          "expired": true,
+          "type": "6month",
+          "expires_at": "2020-01-01T00:00:00.000Z"
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "valid, no installation row",
+      "request": {
+        "method": "POST",
+        "body": {
+          "key": "BAKE-TEST-TEST-TEST-TEST",
+          "machine_id": "m-1"
+        }
+      },
+      "db": [
+        {
+          "match": "FROM licenses",
+          "rows": [
+            {
+              "key": "BAKE-TEST-TEST-TEST-TEST",
+              "type": "lifetime",
+              "is_active": true,
+              "machine_id": "m-1",
+              "expires_at": null
+            }
+          ]
+        }
+      ],
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "valid": true,
+          "type": "lifetime",
+          "expires_at": null,
+          "locked": false,
+          "lock_reason": null
+        }
+      },
+      "fetched": []
+    },
+    {
+      "name": "valid and locked",
+      "request": {
+        "method": "POST",
+        "body": {
+          "key": "BAKE-TEST-TEST-TEST-TEST",
+          "machine_id": "m-1"
+        }
+      },
+      "db": [
+        {
+          "match": "FROM licenses",
+          "rows": [
+            {
+              "key": "BAKE-TEST-TEST-TEST-TEST",
+              "type": "1year",
+              "is_active": true,
+              "machine_id": "m-1",
+              "expires_at": "2099-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "match": "FROM installations",
+          "rows": [
+            {
+              "is_locked": true,
+              "lock_reason": "Payment due"
+            }
+          ]
+        }
+      ],
+      "response": {
+        "status": 200,
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "Content-Type, x-admin-secret",
+          "content-type": "application/json"
+        },
+        "body": {
+          "valid": true,
+          "type": "1year",
+          "expires_at": "2099-01-01T00:00:00.000Z",
+          "locked": true,
+          "lock_reason": "Payment due"
+        }
+      },
+      "fetched": []
+    }
+  ]
+}
