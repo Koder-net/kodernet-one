@@ -23,6 +23,14 @@ export function readAmount(value: unknown, label: string): Parsed<Cents> {
   return { ok: true, value: money.cents };
 }
 
+/** A whole number of units, from 1 to 100,000. */
+export function readQuantity(value: unknown, label: string): Parsed<number> {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 100_000) {
+    return { ok: false, reason: `${label} must be a whole number from 1 to 100,000` };
+  }
+  return { ok: true, value };
+}
+
 /** A calendar date written as YYYY-MM-DD. */
 export function readDate(value: unknown, label: string): Parsed<string> {
   const text = typeof value === "string" ? value : "";
