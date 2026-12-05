@@ -25,6 +25,19 @@ export function fmtDateTime(d: string | null | undefined): string {
   })
 }
 
+/** Date and time in Sri Lanka, whatever zone the browser is in (AGENTS.md 5.2). */
+export function fmtColombo(d: string | null | undefined): string {
+  if (!d) return '—'
+  return new Date(d).toLocaleString('en-GB', {
+    timeZone: 'Asia/Colombo',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 /** "3m ago", "2h ago", "5d ago" — compact relative time for log/heartbeat rows. */
 export function fmtRelative(d: string | null | undefined): string {
   if (!d) return 'never'

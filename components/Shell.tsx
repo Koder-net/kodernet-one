@@ -8,6 +8,7 @@ const NAV = [
   { href: '/', label: 'Dashboard', icon: '◈' },
   { href: '/installations', label: 'Installations', icon: '▤' },
   { href: '/licenses', label: 'Licenses', icon: '🔑' },
+  { href: '/catalog', label: 'Catalog', icon: '₨' },
   { href: '/logs', label: 'Live Logs', icon: '≣' },
   { href: '/commands', label: 'Commands', icon: '⌘' },
 ]

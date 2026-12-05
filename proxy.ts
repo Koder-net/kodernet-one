@@ -37,5 +37,6 @@ export const config = {
     '/licenses/:path*',
     '/logs/:path*',
     '/commands/:path*',
+    '/catalog/:path*',
   ],
 }
