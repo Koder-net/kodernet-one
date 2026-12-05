@@ -109,6 +109,22 @@ interface HardwareStockSummaryRow {
   activeBatches: number
 }
 
+interface StockMovementRow {
+  id: string
+  itemId: string
+  itemName: string
+  itemCondition: string | null
+  kind: 'receipt' | 'sale' | 'adjustment_out'
+  qtyDelta: number
+  unitCost: string
+  totalCost: string
+  referenceType: string
+  referenceId: string | null
+  notes: string | null
+  movedOn: string
+  createdAt: string
+}
+
 const PO_BADGE: Record<PoStatus, { label: string; style: string }> = {
   open: { label: 'Open', style: 'bg-accent/15 text-accent ring-1 ring-inset ring-accent/30' },
   partial: { label: 'Partial', style: 'bg-warn/15 text-warn ring-1 ring-inset ring-warn/30' },
@@ -491,21 +507,116 @@ function PoDetailAndReceiveModal({
   )
 }
 
+function StockIssueModal({
+  stockSummary,
+  onClose,
+  onIssued,
+}: {
+  stockSummary: HardwareStockSummaryRow[]
+  onClose: () => void
+  onIssued: (msg: string) => void
+}) {
+  const available = stockSummary.filter((s) => s.onHandQty > 0)
+  const [itemId, setItemId] = useState(available[0]?.itemId ?? stockSummary[0]?.itemId ?? '')
+  const [kind, setKind] = useState<'sale' | 'adjustment_out'>('sale')
+  const [quantity, setQuantity] = useState('1')
+  const [movedOn, setMovedOn] = useState(colomboDate(new Date()))
+  const [referenceId, setReferenceId] = useState('')
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [errMsg, setErrMsg] = useState('')
+
+  async function submitIssue() {
+    setBusy(true)
+    setErrMsg('')
+    try {
+      const res = await adminFetch<{ totalCost: string }>('/api/admin/stock', {
+        method: 'POST',
+        body: JSON.stringify({
+          itemId,
+          kind,
+          quantity: Number.parseInt(quantity, 10),
+          movedOn,
+          referenceId: referenceId.trim() || undefined,
+          notes: notes.trim() || undefined,
+        }),
+      })
+      onIssued(`Stock ${kind === 'sale' ? 'sale' : 'write-off'} recorded · FIFO cost ${fmtMoney(res.totalCost)}`)
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Failed to record stock movement')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Issue or adjust stock (FIFO)" width="max-w-lg">
+      <div className="space-y-4">
+        <Field label="Hardware item">
+          <Select value={itemId} onChange={setItemId}>
+            {stockSummary.map((s) => (
+              <option key={s.itemId} value={s.itemId}>
+                {s.itemCondition ? `${s.name} (${s.itemCondition})` : s.name} — {s.onHandQty} in stock
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Movement type">
+            <Select value={kind} onChange={(v) => setKind(v as 'sale' | 'adjustment_out')}>
+              <option value="sale">Sale</option>
+              <option value="adjustment_out">Adjustment out</option>
+            </Select>
+          </Field>
+          <Field label="Quantity">
+            <Input type="number" min={1} max={100000} value={quantity} onChange={setQuantity} />
+          </Field>
+          <Field label="Date">
+            <Input type="date" value={movedOn} onChange={setMovedOn} />
+          </Field>
+        </div>
+        <Field label="Invoice / Reference ID (optional)">
+          <Input value={referenceId} onChange={setReferenceId} placeholder="KN-2026-0001" />
+        </Field>
+        <Field label="Notes (optional)">
+          <Input value={notes} onChange={setNotes} placeholder="Delivered with POS setup" />
+        </Field>
+        {errMsg && (
+          <p role="alert" className="text-xs font-medium text-bad">
+            {errMsg}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button onClick={() => void submitIssue()} disabled={busy || !itemId}>
+            {busy ? 'Recording…' : 'Record movement'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 export default function PurchasesPage() {
   const poRes = usePolling<{ purchaseOrders: PurchaseOrderRow[]; stockSummary: HardwareStockSummaryRow[] }>(
     '/api/admin/purchase-orders'
   )
+  const stockRes = usePolling<{ movements: StockMovementRow[] }>('/api/admin/stock')
   const supRes = usePolling<{ suppliers: SupplierOption[] }>('/api/admin/suppliers')
   const catRes = usePolling<{ items: CatalogItemOption[] }>('/api/admin/catalog')
 
   const [filter, setFilter] = useState<'all' | PoStatus>('all')
   const [search, setSearch] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const [issueOpen, setIssueOpen] = useState(false)
   const [selectedPoId, setSelectedPoId] = useState<string | null>(null)
   const [toast, say] = useToast()
 
   const purchaseOrders = useMemo(() => poRes.data?.purchaseOrders ?? [], [poRes.data])
   const stockSummary = useMemo(() => poRes.data?.stockSummary ?? [], [poRes.data])
+  const movements = useMemo(() => stockRes.data?.movements ?? [], [stockRes.data])
   const suppliers = useMemo(() => supRes.data?.suppliers ?? [], [supRes.data])
   const hardwareItems = useMemo(
     () => (catRes.data?.items ?? []).filter((item) => item.kind === 'hardware'),
@@ -644,8 +755,16 @@ export default function PurchasesPage() {
       </Card>
 
       <Card className="overflow-hidden">
-        <div className="p-5 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-5 pb-4">
           <CardHeader title="Hardware stock & FIFO valuation" sub={`${stockSummary.length} hardware SKUs`} />
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setIssueOpen(true)}
+            disabled={stockSummary.every((s) => s.onHandQty === 0)}
+          >
+            Issue / adjust stock
+          </Button>
         </div>
         {stockSummary.length === 0 ? (
           <EmptyState icon={Layers}>No hardware items in the catalog yet.</EmptyState>
@@ -681,6 +800,60 @@ export default function PurchasesPage() {
         )}
       </Card>
 
+      <Card className="overflow-hidden">
+        <div className="p-5 pb-4">
+          <CardHeader title="Stock movement ledger" sub={`Latest ${movements.length} append-only rows`} />
+        </div>
+        {movements.length === 0 ? (
+          <EmptyState icon={Layers}>No stock movements recorded yet.</EmptyState>
+        ) : (
+          <div className={tableCls.wrap}>
+            <table className={tableCls.table}>
+              <thead className={tableCls.head}>
+                <tr>
+                  <th className={tableCls.th}>Date</th>
+                  <th className={tableCls.th}>Item</th>
+                  <th className={tableCls.th}>Kind</th>
+                  <th className={`${tableCls.th} text-right`}>Qty change</th>
+                  <th className={`${tableCls.th} text-right`}>Unit cost</th>
+                  <th className={`${tableCls.th} text-right`}>FIFO value</th>
+                  <th className={tableCls.th}>Ref / notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {movements.map((m) => (
+                  <tr key={m.id} className={tableCls.row}>
+                    <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">{fmtDate(m.movedOn)}</td>
+                    <td className="px-5 py-3 text-foreground font-medium">
+                      {m.itemCondition ? `${m.itemName} (${m.itemCondition})` : m.itemName}
+                    </td>
+                    <td className="px-5 py-3">
+                      <Badge
+                        className={
+                          m.qtyDelta > 0
+                            ? 'bg-good/15 text-good ring-1 ring-inset ring-good/30'
+                            : 'bg-warn/15 text-warn ring-1 ring-inset ring-warn/30'
+                        }
+                      >
+                        {m.kind.replace('_', ' ')}
+                      </Badge>
+                    </td>
+                    <td className={`px-5 py-3 text-right font-semibold tabular-nums ${m.qtyDelta > 0 ? 'text-good' : 'text-foreground'}`}>
+                      {m.qtyDelta > 0 ? `+${m.qtyDelta}` : m.qtyDelta}
+                    </td>
+                    <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">{fmtMoney(m.unitCost)}</td>
+                    <td className="px-5 py-3 text-right tabular-nums text-foreground">{fmtMoney(m.totalCost)}</td>
+                    <td className="px-5 py-3 text-xs text-muted-foreground">
+                      {[m.referenceId, m.notes].filter(Boolean).join(' · ') || '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
       {createOpen && (
         <CreatePoModal
           suppliers={suppliers}
@@ -690,6 +863,20 @@ export default function PurchasesPage() {
             setCreateOpen(false)
             say('Purchase order created')
             poRes.reload()
+            stockRes.reload()
+          }}
+        />
+      )}
+
+      {issueOpen && (
+        <StockIssueModal
+          stockSummary={stockSummary}
+          onClose={() => setIssueOpen(false)}
+          onIssued={(msg) => {
+            setIssueOpen(false)
+            say(msg)
+            poRes.reload()
+            stockRes.reload()
           }}
         />
       )}
@@ -702,6 +889,7 @@ export default function PurchasesPage() {
           onChanged={(msg) => {
             say(msg)
             poRes.reload()
+            stockRes.reload()
           }}
         />
       )}

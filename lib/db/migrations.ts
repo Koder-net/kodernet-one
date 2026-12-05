@@ -861,4 +861,53 @@ CREATE INDEX IF NOT EXISTS goods_receipt_items_fifo_idx
   ON goods_receipt_items (item_id, received_on, created_at)
 `,
   },
+  {
+    id: "hardware-11-stock-movements",
+    sql: `
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id             TEXT          PRIMARY KEY,
+  item_id        TEXT          NOT NULL REFERENCES catalog_items (id),
+  kind           TEXT          NOT NULL CHECK (kind IN ('receipt', 'sale', 'adjustment_out')),
+  qty_delta      INTEGER       NOT NULL CHECK (qty_delta <> 0),
+  unit_cost      NUMERIC(14,2) NOT NULL CHECK (unit_cost > 0),
+  total_cost     NUMERIC(14,2) NOT NULL CHECK (total_cost > 0),
+  batch_item_id  TEXT          REFERENCES goods_receipt_items (id),
+  reference_type TEXT          NOT NULL,
+  reference_id   TEXT,
+  notes          TEXT,
+  moved_on       DATE          NOT NULL,
+  created_by     TEXT          NOT NULL,
+  created_at     TIMESTAMPTZ   NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "hardware-12-stock-movements-item-idx",
+    sql: `
+CREATE INDEX IF NOT EXISTS stock_movements_item_idx
+  ON stock_movements (item_id, moved_on, created_at)
+`,
+  },
+  {
+    id: "hardware-13-stock-movements-receipt-backfill",
+    sql: `
+DO $$ BEGIN IF EXISTS (
+  SELECT 1 FROM information_schema.tables
+  WHERE table_schema = current_schema() AND table_name = 'stock_movements'
+) THEN
+  INSERT INTO stock_movements (id, item_id, kind, qty_delta, unit_cost, total_cost, batch_item_id, reference_type, reference_id, moved_on, created_by, created_at)
+  SELECT gri.id, gri.item_id, 'receipt', gri.qty, gri.unit_cost, (gri.unit_cost * gri.qty)::numeric(14,2), gri.id, 'goods_receipt', gri.receipt_id, gri.received_on, 'migration', gri.created_at
+  FROM goods_receipt_items gri
+  WHERE NOT EXISTS (
+    SELECT 1 FROM stock_movements sm WHERE sm.batch_item_id = gri.id AND sm.kind = 'receipt'
+  );
+END IF; END $$
+`,
+  },
+  {
+    id: "hardware-14-goods-receipt-items-seq",
+    sql: `
+ALTER TABLE goods_receipt_items ADD COLUMN IF NOT EXISTS seq BIGSERIAL
+`,
+  },
 ];

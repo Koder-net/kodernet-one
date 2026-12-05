@@ -216,11 +216,30 @@ export async function receivePurchaseOrder(
         }
 
         const batchCost = reqItem.unitCostCents !== undefined ? toDbNumeric(reqItem.unitCostCents) : line.unit_cost;
+        const batchCostCents = reqItem.unitCostCents !== undefined ? reqItem.unitCostCents : fromDbNumeric(line.unit_cost);
+        const batchId = randomUUID();
         await client.query(
           `INSERT INTO goods_receipt_items
              (id, receipt_id, po_line_id, item_id, qty, remaining_qty, unit_cost, received_on)
            VALUES ($1, $2, $3, $4, $5, $5, $6, $7)`,
-          [randomUUID(), receiptId, line.id, line.item_id, reqItem.qty, batchCost, input.receivedOn],
+          [batchId, receiptId, line.id, line.item_id, reqItem.qty, batchCost, input.receivedOn],
+        );
+        await client.query(
+          `INSERT INTO stock_movements
+             (id, item_id, kind, qty_delta, unit_cost, total_cost, batch_item_id, reference_type, reference_id, notes, moved_on, created_by)
+           VALUES ($1, $2, 'receipt', $3, $4, $5, $6, 'goods_receipt', $7, $8, $9, $10)`,
+          [
+            randomUUID(),
+            line.item_id,
+            reqItem.qty,
+            batchCost,
+            toDbNumeric(batchCostCents * BigInt(reqItem.qty)),
+            batchId,
+            receiptId,
+            input.reference ?? null,
+            input.receivedOn,
+            actorId,
+          ],
         );
 
         line.received_qty += reqItem.qty;
@@ -482,7 +501,7 @@ export async function listHardwareStockSummary(client: QueryClient): Promise<Har
     `SELECT id, item_id, remaining_qty, unit_cost
      FROM goods_receipt_items
      WHERE remaining_qty > 0
-     ORDER BY received_on ASC, created_at ASC`,
+     ORDER BY received_on ASC, seq ASC`,
   );
   const batchesByItem = new Map<string, { id: string; remainingQty: number; unitCostCents: bigint }[]>();
   for (const row of batchesRes.rows as { id: string; item_id: string; remaining_qty: number; unit_cost: string }[]) {
