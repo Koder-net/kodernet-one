@@ -523,7 +523,9 @@ Agents add a row when they are blocked. The owner writes the answer in the Answe
 
 Open:
 
-(none)
+| ID | Question | Answer |
+|---|---|---|
+| Q15 | FN5: Should approving an expense or recording an invoice payment automatically post a transaction to a selected account, or keep them manual/separate? Currently accounts move only through manual transactions (FN2). | |
 
 Answered:
 
@@ -577,6 +579,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | F24 | done | claude-code-2026-12-05-b | 2026-12-05 13:40 | `app/globals.css`, `app/layout.tsx`, `app/login/page.tsx`, every page in `app/(admin)/`, `components/{Shell,Chart,theme}.tsx`/`.ts`, `components/ui.tsx` moved to `components/ui/index.tsx`, `lib/format.ts` (badge colours only), `public/brand/` (new), `package.json`, `package-lock.json`, `AGENTS.md` | `npm audit`: 0 vulnerabilities before and after install. `npm run check`: exit 0 (146 tests, lint clean, tsc). `npm run build`: exit 0. Built app on a spare port with a throwaway test `ADMIN_SECRET`, reading the development database: dashboard (dark), catalog (light, 16 items), licences and the More sheet at 375px wide; no console errors. Other pages and every modal were not opened in the browser. | Q14: installed `motion` 15.0.1 and `lucide-react` 1.88.0. Design taken from the owner's Fernly dashboard, rebuilt on the app's own components; the demo file itself was not copied. `public/brand/` holds trimmed and recoloured copies of the owner's `logo_*.png` files, which are untouched. The deleted `public/*.svg` files were already deleted before this task. Also fixed: no phone navigation, dark only, Arial body font, `alert`/`prompt` dialogs, modals without Escape or focus handling, placeholder-only labels, rows of action buttons, revenue overflowing stat cards, low-contrast tabs. No API, POS endpoint or money logic changed. Marked `done` at the owner's request. |
 | F23 | done | antigravity-2026-12-05-a | 2026-12-05 13:21 | `lib/format.ts`, `app/(admin)/page.tsx`, `app/(admin)/installations/[machineId]/page.tsx`, `tests/format.test.ts`, `AGENTS.md` | `npm run check` (147 tests, 0 lint errors, 0 lint warnings, tsc exit 0) and `npm run build`: exit 0. | Updated `fmtDate` and `fmtDateTime` to `timeZone: 'Asia/Colombo'`, delegated `fmtColombo` to `fmtDateTime`, added `fmtShortDay` for chart day labels, and added Colombo-boundary unit tests. Also marked `F24` `done` and recorded `Q12`/`Q13` (`Answered`, keeping `KN-2026-0001`). Marked `done` at the owner's request. |
 | HW5 | done | antigravity-2026-12-05-a | 2026-12-05 13:27 | `app/(admin)/suppliers/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `AGENTS.md` | `npm run check` (147 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build`: exit 0 (`/suppliers` prerendered). | Added `/suppliers` admin page (directory, hardware item selector, dated supplier price history, add supplier & record price modals) on HW1 APIs, wired into `Shell.tsx` and `proxy.ts`. Marked `done` under owner's standing permission. |
+| FN5 | ready | antigravity-2026-12-05-a | 2026-12-05 13:29 | `app/(admin)/expenses/page.tsx`, `app/(admin)/accounts/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `AGENTS.md` | `npm run check` (147 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build`: exit 0 (`/expenses` and `/accounts` prerendered). | Built `/expenses` (categories, drafts, edit, approve, reverse) and `/accounts` (balances, append-only deposits/withdrawals) on FN1/FN2 APIs; accounts remain manual until Q15 is decided. Committed on `main`. |
 
 ### 11.2 Archive
 
