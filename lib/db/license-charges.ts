@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { fromDbNumeric, toDbNumeric } from "../money.ts";
 import type { NewChargeRequest, PayChargeInput } from "../sales/license-charges.ts";
+import type { ScheduledCharge } from "../licensing/schedule.ts";
 import { addTransaction } from "./accounts.ts";
 import { inTransaction, type QueryClient } from "./transaction.ts";
 
@@ -45,6 +46,14 @@ export async function listLicenseCharges(client: QueryClient, licenseId: number)
     [licenseId],
   );
   return result.rows as ChargeRow[];
+}
+
+export function toScheduledCharges(rows: readonly Pick<ChargeRow, "id" | "due_at" | "paid_at">[]): ScheduledCharge[] {
+  return rows.map((row) => ({
+    id: row.id,
+    dueAt: new Date(row.due_at),
+    paidAt: row.paid_at ? new Date(row.paid_at) : null,
+  }));
 }
 
 export function createLicenseCharges(

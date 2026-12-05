@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
+import { toScheduledCharges } from '@/lib/db/license-charges.ts'
 import { hashLicenseKey, normalizeLicenseKey, storedKeyRef } from '@/lib/keygen.ts'
+import { buildLicenceSummary } from '@/lib/licensing/issue.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -20,10 +22,53 @@ function computeExpiresAt(type: string): Date | null {
   return null // lifetime: never expires
 }
 
+async function buildAdditiveFields(
+  license: Record<string, unknown>,
+  machineId: string,
+  plainKey: string,
+  wantsExtended: boolean,
+): Promise<Record<string, unknown>> {
+  if (!wantsExtended) return {}
+  const chargeRows =
+    typeof license.id === 'number'
+      ? await sql<{ id: string; due_at: string; paid_at: string | null }>`
+          SELECT id, due_at, paid_at FROM license_charges WHERE license_id = ${license.id} ORDER BY due_at ASC
+        `
+      : []
+  const [inst] = await sql<{ is_locked: boolean; lock_reason: string | null }>`
+    SELECT is_locked, lock_reason FROM installations WHERE machine_id = ${machineId} LIMIT 1
+  `
+  const summary = buildLicenceSummary({
+    license: {
+      id: typeof license.id === 'number' ? license.id : undefined,
+      key: String(license.key ?? ''),
+      key_hash: typeof license.key_hash === 'string' ? license.key_hash : null,
+      type: license.type,
+      edition: license.edition,
+    },
+    machineId,
+    plainKey,
+    charges: toScheduledCharges(chargeRows),
+    installLocked: inst?.is_locked ?? false,
+    installLockReason: inst?.lock_reason ?? null,
+    now: new Date(),
+    env: process.env,
+  })
+  return {
+    edition: summary.edition,
+    features: summary.features,
+    locked: summary.effectiveLocked,
+    lock_reason: summary.effectiveLockReason,
+    locked_capabilities: summary.lockedCapabilities,
+    schedule: summary.schedule,
+    token: summary.token,
+  }
+}
+
 export async function POST(req: NextRequest) {
-  let key: string, machine_id: string, legacy_machine_id: string | undefined
+  let key: string, machine_id: string, legacy_machine_id: string | undefined, include_token: unknown
   try {
-    ;({ key, machine_id, legacy_machine_id } = await req.json())
+    ;({ key, machine_id, legacy_machine_id, include_token } = await req.json())
   } catch {
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: CORS })
   }
@@ -51,13 +96,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'This license key has been deactivated' }, { status: 403, headers: CORS })
   }
 
+  const wantsExtended = license.edition !== undefined || include_token === true
+
   // Reinstall on same machine — return existing expiry
   if (license.machine_id === machine_id) {
+    const extra = await buildAdditiveFields(license, machine_id, normalized, wantsExtended)
     return NextResponse.json({
       success: true,
       message: 'Already activated on this machine',
       type: license.type,
       expires_at: license.expires_at ?? null,
+      ...extra,
     }, { headers: CORS })
   }
 
@@ -66,11 +115,13 @@ export async function POST(req: NextRequest) {
   // different computer.
   if (legacy_machine_id && license.machine_id === legacy_machine_id) {
     await sql`UPDATE licenses SET machine_id = ${machine_id} WHERE key = ${license.key} AND machine_id = ${legacy_machine_id}`
+    const extra = await buildAdditiveFields(license, machine_id, normalized, wantsExtended)
     return NextResponse.json({
       success: true,
       message: 'Already activated on this machine',
       type: license.type,
       expires_at: license.expires_at ?? null,
+      ...extra,
     }, { headers: CORS })
   }
 
@@ -103,10 +154,13 @@ export async function POST(req: NextRequest) {
     WHERE machine_id = ${machine_id}
   `
 
+  const extra = await buildAdditiveFields(license, machine_id, normalized, wantsExtended)
+
   return NextResponse.json({
     success: true,
     message: 'License activated successfully',
     type: license.type,
     expires_at: expires_at?.toISOString() ?? null,
+    ...extra,
   }, { headers: CORS })
 }

@@ -116,6 +116,10 @@ function LicenseChargesModal({
   const [payAccountId, setPayAccountId] = useState('')
   const [payDate, setPayDate] = useState(() => colomboDate(new Date()))
   const [payError, setPayError] = useState('')
+  const [unlockDays, setUnlockDays] = useState('7')
+  const [unlockToken, setUnlockToken] = useState('')
+  const [unlockExpires, setUnlockExpires] = useState('')
+  const [unlockError, setUnlockError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const effectivePayAccountId = accounts.some((a) => a.id === payAccountId)
@@ -159,6 +163,27 @@ function LicenseChargesModal({
       onChanged()
     } catch (e) {
       setPayError(e instanceof Error ? e.message : 'Could not record payment')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const createOfflineUnlock = async () => {
+    setBusy(true)
+    setUnlockError('')
+    try {
+      const res = await adminFetch<{ token: string; expires_at: string }>(
+        `/api/admin/licenses/${license.id}/offline-unlock`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ validDays: Number(unlockDays) }),
+        },
+      )
+      setUnlockToken(res.token)
+      setUnlockExpires(res.expires_at)
+      say('Offline unlock code generated')
+    } catch (e) {
+      setUnlockError(e instanceof Error ? e.message : 'Could not generate offline unlock code')
     } finally {
       setBusy(false)
     }
@@ -367,6 +392,55 @@ function LicenseChargesModal({
                 </Button>
               </div>
             </form>
+          )}
+
+          {license.machine_id && license.is_active && (
+            <div className="space-y-3 rounded-2xl bg-surface p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Offline unlock code
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Issues a signed unlock code bound to this device when the shop has no internet after paying.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Select value={unlockDays} onChange={setUnlockDays}>
+                    <option value="3">3 days</option>
+                    <option value="7">7 days</option>
+                    <option value="14">14 days</option>
+                    <option value="30">30 days</option>
+                  </Select>
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => void createOfflineUnlock()}>
+                    Generate code
+                  </Button>
+                </div>
+              </div>
+              {unlockError && (
+                <p role="alert" className="text-xs text-bad">
+                  {unlockError}
+                </p>
+              )}
+              {unlockToken && (
+                <div className="space-y-2 rounded-xl border border-border bg-card p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      Valid until {fmtColombo(unlockExpires)}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={Copy}
+                      onClick={() => copyText(unlockToken, say, 'Unlock code copied')}
+                    >
+                      Copy
+                    </Button>
+                  </div>
+                  <code className="block break-all font-mono text-xs text-foreground">{unlockToken}</code>
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
+import { toScheduledCharges } from '@/lib/db/license-charges.ts'
 import { hashLicenseKey, normalizeLicenseKey } from '@/lib/keygen.ts'
+import { buildLicenceSummary } from '@/lib/licensing/issue.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -13,9 +15,9 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: NextRequest) {
-  let key: string, machine_id: string, legacy_machine_id: string | undefined
+  let key: string, machine_id: string, legacy_machine_id: string | undefined, include_token: unknown
   try {
-    ;({ key, machine_id, legacy_machine_id } = await req.json())
+    ;({ key, machine_id, legacy_machine_id, include_token } = await req.json())
   } catch {
     return NextResponse.json({ valid: false, error: 'Invalid request body' }, { status: 400, headers: CORS })
   }
@@ -57,28 +59,97 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const wantsExtended = license.edition !== undefined || include_token === true
+  const chargeRows =
+    wantsExtended && typeof license.id === 'number'
+      ? await sql<{ id: string; due_at: string; paid_at: string | null }>`
+          SELECT id, due_at, paid_at FROM license_charges WHERE license_id = ${license.id} ORDER BY due_at ASC
+        `
+      : []
+
   // Subscription expired
   if (license.expires_at && new Date(license.expires_at) < new Date()) {
+    const expiredExtra = wantsExtended
+      ? (() => {
+          const summary = buildLicenceSummary({
+            license: {
+              id: typeof license.id === 'number' ? license.id : undefined,
+              key: String(license.key ?? ''),
+              key_hash: typeof license.key_hash === 'string' ? license.key_hash : null,
+              type: license.type,
+              edition: license.edition,
+            },
+            machineId: machine_id,
+            plainKey: normalized,
+            charges: toScheduledCharges(chargeRows),
+            installLocked: true,
+            installLockReason: 'License expired',
+            now: new Date(),
+            env: process.env,
+          })
+          return {
+            edition: summary.edition,
+            features: summary.features,
+            locked: true,
+            locked_capabilities: summary.lockedCapabilities,
+            schedule: summary.schedule,
+          }
+        })()
+      : {}
+
     return NextResponse.json({
       valid: false,
       expired: true,
       type: license.type,
       expires_at: license.expires_at,
+      ...expiredExtra,
     }, { headers: CORS })
   }
 
   // Remote kill-switch. Reported alongside a *valid* license so the client
   // keeps its key and simply shows the lock screen — unlocking restores the
   // app without the customer having to re-enter anything.
-  const [inst] = await sql`
+  const [inst] = await sql<{ is_locked: boolean; lock_reason: string | null }>`
     SELECT is_locked, lock_reason FROM installations WHERE machine_id = ${machine_id} LIMIT 1
   `
+
+  if (!wantsExtended) {
+    return NextResponse.json({
+      valid: true,
+      type: license.type,
+      expires_at: license.expires_at ?? null,
+      locked: inst?.is_locked ?? false,
+      lock_reason: inst?.lock_reason ?? null,
+    }, { headers: CORS })
+  }
+
+  const summary = buildLicenceSummary({
+    license: {
+      id: typeof license.id === 'number' ? license.id : undefined,
+      key: String(license.key ?? ''),
+      key_hash: typeof license.key_hash === 'string' ? license.key_hash : null,
+      type: license.type,
+      edition: license.edition,
+    },
+    machineId: machine_id,
+    plainKey: normalized,
+    charges: toScheduledCharges(chargeRows),
+    installLocked: inst?.is_locked ?? false,
+    installLockReason: inst?.lock_reason ?? null,
+    now: new Date(),
+    env: process.env,
+  })
 
   return NextResponse.json({
     valid: true,
     type: license.type,
     expires_at: license.expires_at ?? null,
-    locked: inst?.is_locked ?? false,
-    lock_reason: inst?.lock_reason ?? null,
+    locked: summary.effectiveLocked,
+    lock_reason: summary.effectiveLockReason,
+    edition: summary.edition,
+    features: summary.features,
+    locked_capabilities: summary.lockedCapabilities,
+    schedule: summary.schedule,
+    token: summary.token,
   }, { headers: CORS })
 }
