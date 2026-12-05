@@ -11,6 +11,7 @@ const NAV = [
   { href: '/catalog', label: 'Catalog', icon: '₨' },
   { href: '/logs', label: 'Live Logs', icon: '≣' },
   { href: '/commands', label: 'Commands', icon: '⌘' },
+  { href: '/staff', label: 'Staff', icon: '☺' },
 ]
 
 /** `pathname` is null until it is known, and then no link is highlighted. */

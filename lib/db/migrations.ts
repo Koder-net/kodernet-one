@@ -1,5 +1,5 @@
 // Ordered schema migrations, one DDL statement each (AGENTS.md 5.2).
-// db/fleet.sql and db/catalog.sql are the readable copies. A test fails if they differ.
+// The db/*.sql files are the readable copies, one per id prefix. A test fails if they differ.
 // Never edit or reorder an entry that has been applied: add a new one at the end.
 
 export type Migration = { id: string; sql: string };
@@ -299,6 +299,20 @@ CREATE TABLE IF NOT EXISTS catalog_price_history (
     sql: `
 CREATE INDEX IF NOT EXISTS catalog_price_history_item_idx
   ON catalog_price_history (item_id, changed_at)
+`,
+  },
+  {
+    id: "staff-01-users",
+    sql: `
+CREATE TABLE IF NOT EXISTS staff_users (
+  id            TEXT        PRIMARY KEY,
+  username      TEXT        NOT NULL UNIQUE,
+  name          TEXT        NOT NULL,
+  role          TEXT        NOT NULL CHECK (role IN ('owner', 'admin', 'staff')),
+  password_hash TEXT        NOT NULL,
+  disabled_at   TIMESTAMPTZ,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+)
 `,
   },
 ];

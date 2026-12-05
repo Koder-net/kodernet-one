@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'crypto'
 import { cookies } from 'next/headers'
 import { NextRequest } from 'next/server'
+import type { Actor } from './staff.ts'
 
 export const SESSION_COOKIE = 'admin_session'
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000 // 12 hours
@@ -57,6 +58,11 @@ export async function isAuthorized(req: NextRequest): Promise<boolean> {
   if (isValidAdminSecret(req.headers.get('x-admin-secret'))) return true
   const store = await cookies()
   return verifySessionToken(store.get(SESSION_COOKIE)?.value)
+}
+
+/** Who sent the request, or null when it is not authorized. */
+export async function getActor(req: NextRequest): Promise<Actor | null> {
+  return (await isAuthorized(req)) ? { id: 'break-glass', role: 'break-glass' } : null
 }
 
 export const SESSION_COOKIE_OPTIONS = {

@@ -512,7 +512,9 @@ Agents add a row when they are blocked. The owner writes the answer in the Answe
 
 Open:
 
-(none)
+| ID | Question | Answer |
+|---|---|---|
+| Q12 | What may each staff role (D22) do? Built so far: only owners and admins manage accounts, and only an owner touches an owner account. Every signed-in role can use the rest, including deleting licences, sending device commands and running setup. | |
 
 Answered:
 
@@ -548,6 +550,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | F22 | done | claude-code-2026-12-05-a | 2026-12-05 11:15 | `AGENTS.md` only | L1 passes. Its `register` fixtures assert the lookup URL (`http://ip-api.com/json/<ip>?fields=status,country,city`) and that private addresses are not looked up. | Q11 answer: keep as is, so no code change. The handler matches the old server. Marked `done` under the owner's instruction (chat, 2026-12-05). |
 | F14 | done | claude-code-2026-12-05-a | 2026-12-05 11:17 | `lib/catalog/{import-plan,price-import}.ts`, `lib/db/catalog-import.ts`, `app/api/admin/catalog/import/route.ts`, `tests/catalog-import.test.ts`, `AGENTS.md` | `npm run check` (100 tests) and `npm run build`: exit 0. Development database, fixture rows, inside a rolled-back transaction: dry run wrote nothing; commit added 16 items and 16 history rows; a repeat added none; one price change added one history row. Route: 401 without auth; with auth 502 `SERVICE_DISABLED`. | `POST /api/admin/catalog/import`; body `{"commit": true}` writes, anything else is a dry run. A new item gets a history row with no old price. Items missing from the sheet are reported, never deleted. NOT yet run end to end with the live sheet (Sheets API off, see F13). Marked `done` under the owner's instruction (chat, 2026-12-05). |
 | F15 | done | claude-code-2026-12-05-a | 2026-12-05 11:19 | `app/(admin)/catalog/page.tsx`, `app/api/admin/catalog/route.ts`, `components/Shell.tsx`, `proxy.ts`, `lib/format.ts` (`fmtColombo`), `AGENTS.md` | `npm run check` and `npm run build`: exit 0. Built app with a test secret: page renders from the development database (empty). With stubbed API answers: items, history, last import's issues and the dry-run dialog render, amounts through `formatRs`, times in Asia/Colombo, no console errors. | Prices stay strings until `formatRs`; no float arithmetic. Not yet seen with real imported rows (Sheets API off, see F13). Marked `done` under the owner's instruction (chat, 2026-12-05). |
+| F8 | done | claude-code-2026-12-05-a | 2026-12-05 11:22 | `db/staff.sql`, `lib/db/migrations.ts`, `lib/{password,staff,auth}.ts`, `app/api/admin/staff/{route.ts,[id]/route.ts}`, `app/(admin)/staff/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `tests/{staff,migrations}.test.ts`, `AGENTS.md` | `npm run check` (105 tests) and `npm run build`: exit 0. Development database 2026-12-05 11:21 UTC: `POST /api/setup` run 1 applied `staff-01-users`, run 2 applied nothing. Handlers run against it in a rolled-back transaction: create 201, duplicate 409, short password 400, list without hashes, disable and enable, audit rows by id. Staff page renders. | Used proposed D22 (roles). Only owners and admins (and `ADMIN_SECRET`) manage accounts, and only an owner touches an owner account (see Q12). Personal data: `username` to sign in, `name` to show who an account belongs to; neither is logged. No new dependency. Marked `done` under the owner's instruction (chat, 2026-12-05). |
 
 ### 11.2 Archive
 

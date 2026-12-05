@@ -38,5 +38,6 @@ export const config = {
     '/logs/:path*',
     '/commands/:path*',
     '/catalog/:path*',
+    '/staff/:path*',
   ],
 }
