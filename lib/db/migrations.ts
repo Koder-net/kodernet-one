@@ -781,4 +781,84 @@ CREATE INDEX IF NOT EXISTS quotation_sends_quotation_idx
   ON quotation_sends (quotation_id, created_at)
 `,
   },
+  {
+    id: "hardware-04-purchase-orders",
+    sql: `
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id          TEXT        PRIMARY KEY,
+  supplier_id TEXT        NOT NULL REFERENCES suppliers (id),
+  status      TEXT        NOT NULL CHECK (status IN ('open', 'partial', 'received', 'cancelled')),
+  ordered_on  DATE        NOT NULL,
+  notes       TEXT,
+  created_by  TEXT        NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "hardware-05-purchase-order-lines",
+    sql: `
+CREATE TABLE IF NOT EXISTS purchase_order_lines (
+  id           TEXT          PRIMARY KEY,
+  po_id        TEXT          NOT NULL REFERENCES purchase_orders (id),
+  line_no      INTEGER       NOT NULL CHECK (line_no >= 1),
+  item_id      TEXT          NOT NULL REFERENCES catalog_items (id),
+  ordered_qty  INTEGER       NOT NULL CHECK (ordered_qty >= 1),
+  received_qty INTEGER       NOT NULL DEFAULT 0 CHECK (received_qty >= 0 AND received_qty <= ordered_qty),
+  unit_cost    NUMERIC(14,2) NOT NULL CHECK (unit_cost > 0),
+  UNIQUE (po_id, line_no)
+)
+`,
+  },
+  {
+    id: "hardware-06-goods-receipts",
+    sql: `
+CREATE TABLE IF NOT EXISTS goods_receipts (
+  id          TEXT        PRIMARY KEY,
+  po_id       TEXT        NOT NULL REFERENCES purchase_orders (id),
+  received_on DATE        NOT NULL,
+  reference   TEXT,
+  received_by TEXT        NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "hardware-07-goods-receipt-items",
+    sql: `
+CREATE TABLE IF NOT EXISTS goods_receipt_items (
+  id            TEXT          PRIMARY KEY,
+  receipt_id    TEXT          NOT NULL REFERENCES goods_receipts (id),
+  po_line_id    TEXT          NOT NULL REFERENCES purchase_order_lines (id),
+  item_id       TEXT          NOT NULL REFERENCES catalog_items (id),
+  qty           INTEGER       NOT NULL CHECK (qty >= 1),
+  remaining_qty INTEGER       NOT NULL CHECK (remaining_qty >= 0 AND remaining_qty <= qty),
+  unit_cost     NUMERIC(14,2) NOT NULL CHECK (unit_cost > 0),
+  received_on   DATE          NOT NULL,
+  created_at    TIMESTAMPTZ   NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "hardware-08-purchase-orders-supplier-idx",
+    sql: `
+CREATE INDEX IF NOT EXISTS purchase_orders_supplier_idx
+  ON purchase_orders (supplier_id, ordered_on)
+`,
+  },
+  {
+    id: "hardware-09-goods-receipts-po-idx",
+    sql: `
+CREATE INDEX IF NOT EXISTS goods_receipts_po_idx
+  ON goods_receipts (po_id, received_on)
+`,
+  },
+  {
+    id: "hardware-10-goods-receipt-items-fifo-idx",
+    sql: `
+CREATE INDEX IF NOT EXISTS goods_receipt_items_fifo_idx
+  ON goods_receipt_items (item_id, received_on, created_at)
+`,
+  },
 ];

@@ -16,6 +16,7 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Package,
   Receipt,
   ScrollText,
   Sun,
@@ -52,6 +53,7 @@ const NAV_GROUPS: { id: string; label: string; items: NavItem[] }[] = [
     items: [
       { href: '/catalog', label: 'Catalog', icon: BookOpen },
       { href: '/suppliers', label: 'Suppliers', icon: Truck },
+      { href: '/purchases', label: 'Purchases', icon: Package },
       { href: '/quotations', label: 'Quotations', icon: ClipboardList },
       { href: '/invoices', label: 'Invoices', icon: FileText },
       { href: '/expenses', label: 'Expenses', icon: Receipt },
