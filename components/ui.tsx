@@ -15,6 +15,9 @@ export async function adminFetch<T>(url: string, init?: RequestInit): Promise<T>
   })
 
   if (res.status === 401) {
+    // A full page load on purpose: it drops everything the signed-in pages hold.
+    // A router push would keep them in memory (cacheComponents keeps them mounted).
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = '/login'
     throw new Error('Session expired')
   }
