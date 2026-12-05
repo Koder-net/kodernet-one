@@ -60,9 +60,9 @@ Check this table when you start, and again when you claim a task.
 | Item | Where | Status |
 |---|---|---|
 | Kodernet One app (fresh Next.js app) | GitHub `Koder-net/kodernet-one` (https://github.com/Koder-net/kodernet-one.git), cloned on the owner's computer | Owner-provided. Check `package.json` and the folder layout at Step 0. |
-| License-server app code | https://github.com/Koder-net/pos-license-server.git, at commit `645fd12` or later | Not ported yet (task F19). Read it. Do not change the live repo. |
+| License-server app code | https://github.com/Koder-net/pos-license-server.git, at commit `645fd12` or later | Ported (F19). Read it for reference. Do not change the live repo. |
 | Database | The owner's Aiven PostgreSQL development database. Connection string and CA certificate go in `.env.local` | Ready. Never use a production database. |
-| Price sheet | Google Sheet "Kodernet POS Prices": https://docs.google.com/spreadsheets/d/1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4/edit?usp=sharing. Its spreadsheet ID goes in `.env.local` as `GOOGLE_SHEETS_SPREADSHEET_ID`. | Source of selling prices (D8). How the app reads it is open (Q1). A snapshot is in 2.1. |
+| Price sheet | Google Sheet "Kodernet POS Prices": https://docs.google.com/spreadsheets/d/1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4/edit?usp=sharing. Its spreadsheet ID goes in `.env.local` as `GOOGLE_SHEETS_SPREADSHEET_ID`. | Source of selling prices (D8). The app reads it through the Sheets API with a service account (Q1, F13). A snapshot is in 2.1. |
 | Kodernet POS desktop app (Electron, SQLite) | https://github.com/Koder-net/kodernet-pos2.0-techshop.git (private, `Koder-net`) | Do not change (D18). |
 | Kodernet POS mobile app (Flutter, SQLite) | https://github.com/Koder-net/pos-mobile-offline-1.git (private, `Koder-net`) | Do not change (D17). It has no AGENTS.md or CLAUDE.md, and no licence code. |
 
@@ -140,9 +140,9 @@ Environment variables, in `.env.local` only. This file is never committed.
 | `DATABASE_CA_CERT` | Any database work | The Aiven CA certificate as PEM text on one line, with `\n` for line breaks. Never turn certificate checks off. |
 | `ADMIN_SECRET` | Admin login, `/api/setup`, `x-admin-secret` callers | A random value you generate, for example with `openssl rand -hex 32`. Changing it signs everyone out. |
 | `GOOGLE_SHEETS_SPREADSHEET_ID` | Price import (F13) | `1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4` (the ID in the sheet link in Section 2). |
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | Price import (F13) | Service account credentials. Blocked on Q1. |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Price import (F13) | The service account key file's JSON on one line, not a path (Q1). |
 
-Database setup, once the migration route exists (F6). With the dev server running:
+Database setup (F6). With the dev server running:
 
 ```bash
 curl -X POST http://localhost:3000/api/setup -H "x-admin-secret: $ADMIN_SECRET"
@@ -271,7 +271,7 @@ These six endpoints are called by installed desktop POS builds. They are unauthe
 
 ### 5.4 Security
 
-- Every route except the six POS endpoints handles `OPTIONS`, then calls `isAuthorized(req)`, and returns 401 when it fails. The one current exception is `GET /api/installations`, tracked as F11.
+- Every route except the six POS endpoints handles `OPTIONS`, then calls `isAuthorized(req)`, and returns 401 when it fails.
 - `isValidAdminSecret` compares SHA-256 digests of the two values with `crypto.timingSafeEqual`, so the secret's length does not leak. Never use `===` on secrets.
 - Staff passwords (F8): `scrypt` from `node:crypto`, with a random salt per user. Never store plain text. Never use plain SHA-256.
 - TOTP (F9): implement it with `node:crypto` HMAC. Do not add a library without approval.
@@ -415,6 +415,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | F20 | Make the ported fleet admin follow 5.1 for money: the admin queries cast revenue `NUMERIC` to `::float`, and `fmtMoney` in `lib/format.ts` uses `parseFloat`. | F19 | — | Revenue is read with `fromDbNumeric` and shown with `formatRs`. Charts still render. |
 | F21 | The login page sends the user to whatever the `next` URL parameter holds. Accept only paths inside this app. | F19 | — | A `next` value that points to another site goes to `/`. The check has a unit test. |
 | F22 | `/api/register` sends each installation's IP address to `ip-api.com` over plain HTTP to find its country and city. Apply the owner's answer to Q11. | F19 | — | The lookup does what Q11 says. L1 still passes. |
+| F23 | Show fleet admin dates in `Asia/Colombo` (5.2). `fmtDate` and `fmtDateTime` use the browser's zone. | F19 | — | Owner to write. |
 
 ### Phase 2: licensing and fleet merge
 
@@ -445,6 +446,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | HW2 | Purchase orders and goods receipt. | HW1 | D10 | A receipt increases stock. Cost calculation waits for D10. |
 | HW3 | Stock movement ledger. | HW2 | — | Every change is a row. The balance equals the sum of movements. |
 | HW4 | Selling price rule. | F14 | — | The price is typed or computed with `applyMarkup`, as the decision in force says (D8 and D9 are proposed). |
+| HW5 | Suppliers and supplier prices admin page. | HW1 | — | Owner to write. |
 
 ### Phase 6: sales and receivables
 
@@ -453,6 +455,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | S1 | Invoices, payments, and invoice numbers. | F6 | — | Numbers are unique and gap-free per year. The sequence lives in the database, not in app memory. Tests cover formatting. |
 | S2 | Licence charges and instalment plans. | L3, S1 | D2, D6 | A 12-month plan creates 12 charges with due dates. A payment sets `paid_at`. |
 | S3 | Reminders before the due date and during the warning week. | S2, QT5 | D13 | One reminder per charge per stage. No duplicates on retry. |
+| S4 | Invoices admin page, and a logged way to void an invoice or reverse a payment. | S1 | D12 for any tax on the page | Owner to write. |
 
 ### Phase 7: finance
 
@@ -462,6 +465,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | FN2 | Accounts and transactions. | FN1 | — | An account balance equals the sum of its transactions. |
 | FN3 | Profit calculation (pure). | S2, HW2, FN1 | D10, D11 | Matches the formula in Plan §7.4. Tests use fixed inputs. |
 | FN4 | Dashboard: profit by product line for a chosen month. | FN3 | — | Renders from FN3. |
+| FN5 | Expenses and accounts admin pages. Decide whether approving an expense or taking a payment moves an account. | FN1, FN2 | — | Owner to write. |
 
 Not scheduled: desktop POS fixes (D18), mobile sync (D17 means no licence work; sync needs its own decision), shop website management (D26).
 
@@ -474,34 +478,40 @@ AGENTS.md            this file
 CLAUDE.md            imports AGENTS.md, for Claude Code
 README.md            app readme (F17)
 proxy.ts             redirects browsers away from admin pages; not security (F19)
-app/                 (or src/app/, see 5.6)
-  (admin)/           admin pages: fleet, installations, licences, logs, commands (F19, F15)
-  login/             admin sign-in page (F19)
+app/
+  (admin)/           admin pages: fleet, installations, licences, logs, commands (F19), catalog (F15), staff (F8)
+  login/             sign-in page: staff, or the admin secret (F19, F9)
   api/
     register, activate, validate, heartbeat, logs, commands/ack   POS-facing, frozen (5.3)
-    admin/*, keys/*, installations, setup                         admin-facing, call isAuthorized
+    admin/*, keys/*, installations, setup                         admin-facing, check the caller
+      admin/catalog, admin/staff                                   F14, F15, F8
+      admin/suppliers, admin/invoices, admin/expenses, admin/accounts   HW1, S1, FN1, FN2 (no pages yet)
 components/          shared UI pieces
 lib/
   money.ts           PURE: cents, parsing, formatting, rounding (F18)
-  catalog/           PURE: price-sheet importer (F18); sheet reader (F13)
+  input.ts           PURE: reads request values: text, amounts, quantities, dates
+  catalog/           PURE: price-sheet importer (F18), sheet reader (F13), import plan (F14)
+  hardware/          PURE: supplier prices (HW1)
+  sales/             PURE: quotations (QT2), invoices and numbers (S1)
+  finance/           PURE: expenses (FN1), account transactions (FN2)
+  password.ts, totp.ts, session.ts, staff.ts   PURE apart from node:crypto (F8, F9)
   db.ts              PostgreSQL pool and `sql` tag for Aiven (pg, D30)
-  db/migrations.ts   ordered migration list (F6)
-  db/migrate.ts      applies the unapplied migrations (F6)
-  auth.ts            admin session and secret checks (F19; F8, F9)
-  audit.ts           logAdminAction (F19; F10)
+  db/                migrations, the runner, `inTransaction`, and the multi-statement writes
+  auth.ts            who is calling (F19; F8, F9)
+  audit.ts           logAdminAction with the actor (F19; F10)
   format.ts          display helpers
   http.ts            HTTP helpers
+  redirect.ts        PURE: safe `next` path (F21)
   keygen.ts          licence key generation (hashes, L2)
-  licensing/         PURE: schedule.ts (L3), token signing (L4)
-db/
-  catalog.sql        readable catalog DDL (F18; matched by F6)
-  fleet.sql          readable licence and fleet DDL (F6)
+  licensing/         planned, PURE: schedule.ts (L3), token signing (L4)
+db/                  readable DDL, one file per migration id prefix:
+                     fleet, catalog, staff, hardware, sales, finance
 tests/
   *.test.ts          node:test unit tests (npm test)
   fixtures/          sample sheet rows
   contract/          L1 golden fixtures
-  vectors/           L4 signing vectors
-.github/workflows/ci.yml   CI (F16)
+  vectors/           planned, L4 signing vectors
+.github/workflows/ci.yml   CI, started by hand until the repo is hosted (F16)
 ```
 
 Layout answer (Step 0, 5.6): the app uses `app/` at the repo root. There is no `src/` folder (checked 2026-12-05).
@@ -537,7 +547,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 
 | ID | Status | Agent | Updated (UTC) | Files | Verified | Notes |
 |---|---|---|---|---|---|---|
-| Step 0 | ready | claude-code-2026-12-05-a | 2026-12-05 09:42 | `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`, `AGENTS.md` | `npm audit`: 0 vulnerabilities before and after install. `npm test` (0 tests), `npm run lint`, `npx tsc --noEmit`: exit 0. | Installed `pg` 8.23.1 and `@types/pg` 8.23.1 (Q7). Added `allowImportingTsExtensions`, `test` and `check` scripts, `!.env.example`. Committed on `main` in `ba81986`. |
+| Step 0 | done | claude-code-2026-12-05-a | 2026-12-05 11:42 | `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`, `AGENTS.md` | `npm audit`: 0 vulnerabilities before and after install. `npm test` (0 tests), `npm run lint`, `npx tsc --noEmit`: exit 0. | Installed `pg` 8.23.1 and `@types/pg` 8.23.1 (Q7). Added `allowImportingTsExtensions`, `test` and `check` scripts, `!.env.example`. Committed on `main` in `ba81986`. Marked `done` under the owner's instruction (chat, 2026-12-05). |
 | F18 | done | claude-code-2026-12-05-a | 2026-12-05 10:04 | `lib/money.ts`, `lib/catalog/price-import.ts`, `db/catalog.sql`, `.env.example`, `tests/*.test.ts` (4), `tests/fixtures/*.csv` (2), `AGENTS.md` | `npm run check` (25 tests, lint, tsc) and `npm run build`: exit 0. `db/catalog.sql` not run against PostgreSQL (F6 does that). | Used proposed D9 (`applyMarkup`, applied nowhere). Fixtures follow the live sheet read on 2026-12-05, notes shortened. No new dependency. Moved into the main folder (Q9). Committed on `main` with owner approval, not pushed by the agent. Also rewrote 6.2 and 6.4 as the owner asked. Marked `done` at the owner's request. |
 | F19 | done | claude-code-2026-12-05-a | 2026-12-05 10:09 | `app/api/*`, `app/(admin)/*`, `app/login/`, `app/layout.tsx` (title), `app/page.tsx` (removed, stock page), `components/`, `proxy.ts`, `lib/{auth,db,audit,format,http,keygen}.ts`, `tests/db.test.ts`, `AGENTS.md` | `npm run build`: exit 0. `npm test` (28 tests), `npx tsc --noEmit`: exit 0. `npm run lint`: 0 errors, 1 warning (`components/ui.tsx`). Smoke test of the built app: 58 checks passed. POS handlers differ from the source only in imports and database plumbing. No endpoint was run against a database. The F7 part of "Done when" has not run. | Source: pos-license-server `645fd12`. `getDb()` (Neon) replaced by `sql` (pg). Changed beyond the move: `safeEqual` compares SHA-256 digests (5.4); `Suspense` added in `Shell.tsx` and the installation page (`cacheComponents`). F11 and F12 not fixed. No new dependency. `next dev` re-added its upgrade block to this file. Committed on `main` in `014b7f1`. Marked `done` at the owner's request. |
 | F11 | done | antigravity-2026-12-05-a | 2026-12-05 10:23 | `app/api/installations/route.ts`, `AGENTS.md` | `npm run check` (28 tests, 0 lint errors, 1 pre-existing warning in `components/ui.tsx`, tsc exit 0) and `npm run build`: exit 0. Not run against DB (`ADMIN_SECRET` not set). | Replaced `!== process.env.ADMIN_SECRET` with `isAuthorized(req)` (checks `isValidAdminSecret` header or session cookie). Confirmed zero internal/sibling-repo callers of `/api/installations` (admin UI uses `/api/admin/installations`). Response shape and CORS unchanged. Marked `done` at the owner's request. |
@@ -562,6 +572,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | S1 | done | claude-code-2026-12-05-a | 2026-12-05 11:37 | `db/sales.sql`, `lib/{sales/invoice,db/invoices}.ts`, `lib/db/migrations.ts`, `app/api/admin/invoices/`, `tests/{invoice,migrations}.test.ts`, `AGENTS.md` | `npm run check` (136 tests) and `npm run build`: exit 0. Development database 2026-12-05 11:37 UTC: setup run 1 applied `sales-03` to `sales-07`, run 2 applied nothing. Rolled-back transaction: numbers 0001, then a failed invoice, then 0002 (no gap); the next year starts at 0001; part and full payment; overpayment 409; no auth 401. Two simultaneous requests were not tried on the real database (the counter row lock covers it). | Used proposed D25: prefix `KN` (see Q13). No tax or discounts (D12 open). Invoices cannot be changed or deleted, and there is no way yet to void one or reverse a mistaken payment. Overpayment is refused. API only, no admin page. Personal data: customer name, to say who owes the invoice. No new dependency. Marked `done` under the owner's instruction (chat, 2026-12-05). |
 | FN1 | done | claude-code-2026-12-05-a | 2026-12-05 11:40 | `db/finance.sql`, `lib/{finance/expense,db/expenses}.ts`, `lib/db/migrations.ts`, `app/api/admin/expenses/`, `tests/{expense,migrations}.test.ts`, `AGENTS.md` | `npm run check` (142 tests) and `npm run build`: exit 0. Development database 2026-12-05 11:39 UTC: setup run 1 applied 3 `finance-0x`, run 2 applied nothing. Rolled-back transaction: create, edit and approve; staff approval 403; editing or re-approving an approved expense 409; reversal stores who, when and why; each change audited. | Statuses: draft, approved, reversed. Approve and reverse are limited to owners, admins and `ADMIN_SECRET` (see Q12); a person may approve their own expense. A draft cannot be deleted. API only, no admin page. No new dependency. Marked `done` under the owner's instruction (chat, 2026-12-05). |
 | FN2 | done | claude-code-2026-12-05-a | 2026-12-05 11:41 | `db/finance.sql`, `lib/{finance/account,db/accounts}.ts`, `lib/db/migrations.ts`, `app/api/admin/accounts/`, `tests/{account,migrations}.test.ts`, `AGENTS.md` | `npm run check` (146 tests) and `npm run build`: exit 0. Development database 2026-12-05 11:41 UTC: setup run 1 applied 3 `finance-0x`, run 2 applied nothing. Rolled-back transaction: balance `-2500.10` equals the sum of the three transactions; an account with none shows `0.00`; unknown account 404. | A balance is computed on every read, never stored. Transactions are signed and append-only; a mistake is corrected by an opposite entry. Not linked to expenses or invoice payments: approving an expense or taking a payment moves no account. API only, no admin page. No new dependency. Marked `done` under the owner's instruction (chat, 2026-12-05). |
+| F17 | done | claude-code-2026-12-05-a | 2026-12-05 11:42 | `README.md`, `AGENTS.md` | Routes and methods compared with `app/api`, pages with `app/(admin)` and `proxy.ts`, variables with the `process.env` reads, sign-in text with `lib/auth.ts` and the login route. `npm run check` and `npm run build`: exit 0. | The stock create-next-app text is gone. Also in this file: the file map (Section 9), follow-up rows F23, HW5, S4 and FN5 with `Done when` left to the owner, lessons, and status text that had gone stale in Sections 2, 3 and 5.4 (no rule or decision changed), under the owner's instruction to update everything. Marked `done` under the same instruction (chat, 2026-12-05). |
 
 ### 11.2 Archive
 
@@ -609,6 +620,10 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - `/api/register` also looks up the address `unknown` when a request has no proxy header, as the old server did. Kept as is (Q11, F22).
 - Import the database module as `@/lib/db.ts` in routes. A relative import of it also works at run time, but test hooks that replace the module must match the resolved file, not the specifier (F9).
 - L6 checklist (2026-12-05), all render against the migrated schema: dashboard, installations, installation detail (overview, users, branches, sales, logs, control), licences, live logs, commands, catalog (empty), staff (empty). At 1024px wide, large revenue figures overflow their stat cards (L6).
+- The `pg` driver reads a `DATE` column as local midnight, which can show the day before. Select it as `column::text` (HW1).
+- Statements that must succeed together take a client from `getPool()` and use `inTransaction` (`lib/db/transaction.ts`). The `sql` tag may use a different connection for each call (HW1, S1).
+- Invoice numbers have no gaps only because the counter and the invoice share a transaction and no invoice is ever deleted. Keep both true (S1).
+- Route handlers can be tried against the development database without leaving rows: run them on one connection inside a transaction that is rolled back (turn inner BEGIN and COMMIT into savepoints), replacing `lib/db.ts` and `next/headers` with a module hook.
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 
