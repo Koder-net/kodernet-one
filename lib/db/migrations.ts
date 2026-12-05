@@ -409,4 +409,64 @@ CREATE TABLE IF NOT EXISTS quotation_lines (
 )
 `,
   },
+  {
+    id: "sales-03-invoice-sequences",
+    sql: `
+CREATE TABLE IF NOT EXISTS invoice_sequences (
+  id          TEXT    PRIMARY KEY,
+  year        INTEGER NOT NULL UNIQUE,
+  last_number INTEGER NOT NULL CHECK (last_number > 0)
+)
+`,
+  },
+  {
+    id: "sales-04-invoices",
+    sql: `
+CREATE TABLE IF NOT EXISTS invoices (
+  id            TEXT        PRIMARY KEY,
+  number        TEXT        NOT NULL UNIQUE,
+  year          INTEGER     NOT NULL,
+  seq           INTEGER     NOT NULL CHECK (seq > 0),
+  customer_name TEXT        NOT NULL,
+  created_by    TEXT        NOT NULL,
+  issued_at     TIMESTAMPTZ NOT NULL,
+  UNIQUE (year, seq)
+)
+`,
+  },
+  {
+    id: "sales-05-invoice-lines",
+    sql: `
+CREATE TABLE IF NOT EXISTS invoice_lines (
+  id          TEXT          PRIMARY KEY,
+  invoice_id  TEXT          NOT NULL REFERENCES invoices (id),
+  line_no     INTEGER       NOT NULL CHECK (line_no > 0),
+  description TEXT          NOT NULL,
+  unit_price  NUMERIC(14,2) NOT NULL CHECK (unit_price > 0),
+  quantity    INTEGER       NOT NULL CHECK (quantity > 0),
+  UNIQUE (invoice_id, line_no)
+)
+`,
+  },
+  {
+    id: "sales-06-invoice-payments",
+    sql: `
+CREATE TABLE IF NOT EXISTS invoice_payments (
+  id          TEXT          PRIMARY KEY,
+  invoice_id  TEXT          NOT NULL REFERENCES invoices (id),
+  amount      NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  method      TEXT          NOT NULL,
+  paid_on     DATE          NOT NULL,
+  recorded_by TEXT          NOT NULL,
+  created_at  TIMESTAMPTZ   NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "sales-07-invoice-payments-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS invoice_payments_invoice_idx
+  ON invoice_payments (invoice_id)
+`,
+  },
 ];
