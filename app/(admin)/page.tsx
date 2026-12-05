@@ -1,10 +1,12 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import { usePolling } from '@/components/hooks'
-import { Activity, AlertTriangle, BellOff, Clock3, KeyRound, Lock, Monitor, Wifi } from 'lucide-react'
-import { Card, CardHeader, StatCard, Badge, Spinner, Page, PageHeader, ErrorState, EmptyState } from '@/components/ui'
+import { Activity, AlertTriangle, BellOff, Clock3, KeyRound, Lock, Monitor, TrendingUp, Wifi } from 'lucide-react'
+import { Card, CardHeader, Input, StatCard, Badge, Spinner, Page, PageHeader, ErrorState, EmptyState, tableCls } from '@/components/ui'
 import { AreaTrend, MoneyTrend, BarList, Point, MoneyPoint } from '@/components/Chart'
+import type { ProfitApiReport } from '@/lib/db/profit.ts'
 import { fromDbNumeric } from '@/lib/money.ts'
 import {
   fmtMoney,
@@ -46,7 +48,11 @@ interface Overview {
 }
 
 export default function DashboardPage() {
+  const [selectedMonth, setSelectedMonth] = useState('')
   const { data, loading, error, reload } = usePolling<Overview>('/api/admin/overview', 30_000)
+  const profitUrl = selectedMonth ? `/api/admin/profit?month=${encodeURIComponent(selectedMonth)}` : '/api/admin/profit'
+  const profitRes = usePolling<{ report: ProfitApiReport }>(profitUrl, 30_000)
+  const activeMonth = selectedMonth || profitRes.data?.report.month || ''
 
   if (loading && !data) return <Spinner />
   if (error && !data) return <ErrorState message={error} onRetry={reload} />
@@ -122,6 +128,123 @@ export default function DashboardPage() {
           sub="Remotely disabled"
         />
       </div>
+
+      {/* FN4: Profit by product line for the chosen month (renders from FN3) */}
+      <Card className="p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <CardHeader
+            title="Profit by product line"
+            sub={`Cash collected (${activeMonth || 'current month'}, D11) minus FIFO hardware COGS (D10) & approved expenses`}
+          />
+          <div className="flex items-center gap-2">
+            <label htmlFor="profit-month" className="text-xs text-muted-foreground">
+              Month
+            </label>
+            <Input
+              type="month"
+              value={activeMonth}
+              onChange={(v) => {
+                if (/^20\d\d-\d\d$/.test(v)) setSelectedMonth(v)
+              }}
+              ariaLabel="Profit month"
+              className="w-40"
+            />
+          </div>
+        </div>
+
+        {profitRes.loading && !profitRes.data ? (
+          <p className="text-xs text-muted-foreground">Calculating monthly profit…</p>
+        ) : profitRes.error && !profitRes.data ? (
+          <ErrorState message={profitRes.error} onRetry={profitRes.reload} />
+        ) : profitRes.data ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+              <div className="rounded-2xl bg-surface px-4 py-3">
+                <p className="text-xs text-muted-foreground">Cash revenue</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-foreground">
+                  {fmtMoney(profitRes.data.report.totalRevenue)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-surface px-4 py-3">
+                <p className="text-xs text-muted-foreground">FIFO hardware COGS</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-muted-foreground">
+                  -{fmtMoney(profitRes.data.report.totalCogs)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-surface px-4 py-3">
+                <p className="text-xs text-muted-foreground">Approved expenses</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-muted-foreground">
+                  -{fmtMoney(profitRes.data.report.operatingExpenses)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-accent-soft px-4 py-3">
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <TrendingUp className="h-3.5 w-3.5" /> Net profit
+                </p>
+                <p
+                  className={`mt-1 text-lg font-semibold tabular-nums ${
+                    fromDbNumeric(profitRes.data.report.netProfit) >= BigInt(0) ? 'text-good' : 'text-bad'
+                  }`}
+                >
+                  {fmtMoney(profitRes.data.report.netProfit)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-surface px-4 py-3">
+                <p className="text-xs text-muted-foreground">Open receivables (D11)</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-warn">
+                  {fmtMoney(profitRes.data.report.receivables.totalReceivables)}
+                </p>
+                <p className="text-[11px] text-faint">
+                  Inv {fmtMoney(profitRes.data.report.receivables.unpaidInvoices)} · Chg{' '}
+                  {fmtMoney(profitRes.data.report.receivables.unpaidCharges)}
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-border">
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Product line</th>
+                    <th className={`${tableCls.th} text-right`}>Cash revenue</th>
+                    <th className={`${tableCls.th} text-right`}>FIFO COGS</th>
+                    <th className={`${tableCls.th} text-right`}>Gross profit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {profitRes.data.report.byLine.map((row) => (
+                    <tr key={row.line} className={tableCls.row}>
+                      <td className="px-4 py-2.5 font-medium text-foreground">{row.label}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-foreground">{fmtMoney(row.revenue)}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">
+                        {fromDbNumeric(row.cogs) > BigInt(0) ? `-${fmtMoney(row.cogs)}` : '—'}
+                      </td>
+                      <td
+                        className={`px-4 py-2.5 text-right font-semibold tabular-nums ${
+                          fromDbNumeric(row.grossProfit) >= BigInt(0) ? 'text-foreground' : 'text-bad'
+                        }`}
+                      >
+                        {fmtMoney(row.grossProfit)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {profitRes.data.report.expensesByCategory.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-semibold uppercase tracking-wide">Expenses:</span>
+                {profitRes.data.report.expensesByCategory.map((cat) => (
+                  <span key={cat.categoryName} className="rounded-full bg-surface px-2.5 py-1 text-foreground">
+                    {cat.categoryName}: {fmtMoney(cat.amount)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </Card>
 
       <div className="grid gap-3 sm:gap-4 xl:grid-cols-12">
         <Card className="p-5 xl:col-span-8">

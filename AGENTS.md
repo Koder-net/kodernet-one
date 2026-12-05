@@ -480,21 +480,24 @@ CLAUDE.md            imports AGENTS.md, for Claude Code
 README.md            app readme (F17)
 proxy.ts             redirects browsers away from admin pages; not security (F19)
 app/
-  (admin)/           admin pages: fleet, installations, licences, logs, commands (F19), catalog (F15), staff (F8), suppliers (HW5), invoices (S4), expenses, accounts (FN5)
+  (admin)/           admin pages: fleet, installations, licences, logs, commands (F19), catalog (F15), staff (F8), suppliers (HW5), purchases (HW2/HW3), quotations (QT3–QT5), invoices (S4), expenses, accounts (FN5)
   login/             sign-in page: staff, or the admin secret (F19, F9)
   api/
     register, activate, validate, heartbeat, logs, commands/ack   POS-facing, frozen (5.3)
     admin/*, keys/*, installations, setup                         admin-facing, check the caller
       admin/catalog, admin/staff                                   F14, F15, F8
-      admin/suppliers, admin/invoices, admin/expenses, admin/accounts   HW1/HW5, S1/S4, FN1/FN2/FN5
+      admin/suppliers, admin/purchase-orders, admin/stock          HW1/HW5, HW2, HW3
+      admin/quotations, admin/reminders                            QT3–QT5, S3
+      admin/invoices, admin/expenses, admin/accounts, admin/profit S1/S4, FN1/FN2/FN5, FN4
 components/          shared UI pieces
 lib/
   money.ts           PURE: cents, parsing, formatting, rounding (F18)
   input.ts           PURE: reads request values: text, amounts, quantities, dates
   catalog/           PURE: price-sheet importer (F18), sheet reader (F13), import plan (F14)
-  hardware/          PURE: supplier prices (HW1)
-  sales/             PURE: quotations (QT2), invoices and numbers (S1)
-  finance/           PURE: expenses (FN1), account transactions (FN2)
+  comms/             PURE apart from fetch: D13 WhatsApp/Email messaging and retry cap (QT5, S3)
+  hardware/          PURE: supplier prices (HW1), purchase orders & FIFO allocation (HW2), stock ledger (HW3)
+  sales/             PURE: quotations & PDF (QT1–QT4), invoices and numbers (S1), charge reminders (S3)
+  finance/           PURE: expenses (FN1), account transactions (FN2), monthly profit (FN3)
   password.ts, totp.ts, session.ts, staff.ts   PURE apart from node:crypto (F8, F9)
   db.ts              PostgreSQL pool and `sql` tag for Aiven (pg, D30)
   db/                migrations, the runner, `inTransaction`, and the multi-statement writes
@@ -504,7 +507,7 @@ lib/
   http.ts            HTTP helpers
   redirect.ts        PURE: safe `next` path (F21)
   keygen.ts          licence key generation (hashes, L2)
-  licensing/         planned, PURE: schedule.ts (L3), token signing (L4)
+  licensing/         PURE: schedule.ts (L3), token.ts (L4), entitlements.ts & issue.ts (L5)
 db/                  readable DDL, one file per migration id prefix:
                      fleet, catalog, staff, hardware, sales, finance
 tests/
@@ -594,7 +597,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | HW3 | done | antigravity-2026-12-05-a | 2026-12-05 20:41 | `db/hardware.sql`, `lib/{hardware/stock-ledger,db/stock-ledger,db/purchase-orders,db/migrations}.ts`, `app/api/admin/stock/route.ts`, `app/(admin)/purchases/page.tsx`, `tests/stock-ledger.test.ts`, `AGENTS.md` | `npm run check` (189 tests incl. movement balance invariant & FIFO layer splits, 0 lint errors/warnings, tsc exit 0) and `npm run build` (52/52 static pages, `/api/admin/stock`): exit 0. `POST /api/setup` on `kodernetone`: run 1 applied `hardware-11`..`hardware-13` (then `hardware-14`), run 2 applied `[]`. `GET /api/admin/stock`: 401 unauth, 204 `OPTIONS`. Rolled-back DB tx test (`HW3_ROLLED_BACK_DB_OK`): batches `3@9000` + `3@10000` -> issued `5` -> FIFO cost `47000.00` (4 movements), ledger balance `1`, FIFO valuation `10000.00`. | Implemented append-only `stock_movements` ledger (`receipt`, `sale`, `adjustment_out`) synced automatically with goods receipts and FIFO batch consumption (`goods_receipt_items.seq` tie-break), `admin/stock` API, and Stock Ledger UI in `/purchases`. Marked `done` under owner's standing permission. |
 | S3 | done | antigravity-2026-12-05-a | 2026-12-05 20:45 | `db/sales.sql`, `lib/{sales/reminders,db/reminders,db/license-lookup,db/migrations}.ts`, `app/api/admin/reminders/route.ts`, `app/api/keys/{list,update}/route.ts`, `app/(admin)/licenses/page.tsx`, `tests/reminders.test.ts`, `AGENTS.md` | `npm run check` (191 tests incl. `before_due`/`warning_week` windows, 0 duplicate retries, and failed-row retry update, 0 lint errors/warnings, tsc exit 0) and `npm run build` (53/53 static pages, `/api/admin/reminders`): exit 0. `POST /api/setup` on `kodernetone`: run 1 applied `sales-32`..`sales-35` (4), run 2 applied `[]`. `GET /api/admin/reminders`: 401 unauth, 204 `OPTIONS`. Rolled-back DB tx test (`S3_ROLLED_BACK_DB_OK`): `before_due` sent once (repeat skipped, 0 dupes), then `warning_week` sent once (2 logs total). | Implemented `charge_reminders` (`UNIQUE (charge_id, stage)`) with atomic `ON CONFLICT ... WHERE status='failed'` retry guard, `customer_phone`/`customer_email` on `licenses`, D13 WhatsApp-primary/Email-fallback reminder runner, `/api/admin/reminders` endpoint, and Reminders + contact edit UI in `/licenses`. Marked `done` under owner's standing permission. |
 | FN3 | done | antigravity-2026-12-05-a | 2026-12-05 20:46 | `lib/finance/profit.ts`, `tests/profit.test.ts`, `AGENTS.md` | `npm run check` (194 tests incl. proportional cash allocation, FIFO hardware COGS, D11 cash basis vs receivables, and net profit tests, 0 lint errors/warnings, tsc exit 0). | Implemented pure `calculateMonthlyProfit`, `classifyInvoiceLineProduct`, `allocateInvoiceCashToLines`, and `parseProfitMonth` (`D10` FIFO COGS, `D11` cash-collected basis with separate receivables). Marked `done` under owner's standing permission. |
-| FN4 | claimed | antigravity-2026-12-05-a | 2026-12-05 20:46 | — | — | Claimed FN4: Profit by product line for a chosen month (`/api/admin/profit` + dashboard panel rendered from FN3). |
+| FN4 | done | antigravity-2026-12-05-a | 2026-12-05 20:49 | `lib/db/profit.ts`, `app/api/admin/profit/route.ts`, `app/(admin)/page.tsx`, `tests/profit-db.test.ts`, `AGENTS.md` | `npm run check` (195 tests incl. DB profit aggregation test, 0 lint errors/warnings, tsc exit 0) and `npm run build` (54/54 static pages incl. `/` and `/api/admin/profit`): exit 0. `FN4_HTTP_LIVE_DB_OK`: `GET /api/admin/profit` returned `401` unauth, `400` bad month, `200` with 5 product lines (`2026-12`) against `kodernetone`, `204` `OPTIONS`. | Wired FN3 monthly profit report into `loadMonthlyProfitReport`, `/api/admin/profit?month=YYYY-MM`, and the Dashboard (`/`) Profit by Product Line panel with month selector and D11 open receivables card. Marked `done` under owner's standing permission. |
 
 ### 11.2 Archive
 
@@ -659,6 +662,8 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - Licence keys now store only SHA-256 `key_hash`, a non-secret `sha256:` unique ref in `licenses.key`, masked `key_preview`, and separate `edition` (`pro_offline` default, D24); `/api/keys/*` accept `{ id }` or `{ key }` via `findLicenseByBody` and audit `auditTargetForLicense` instead of plaintext keys (L2).
 - Ed25519 tokens use `kn1.<kid>.<payloadB64Url>.<sigB64Url>` signing the exact UTF-8 bytes of `kn1.<kid>.<payloadB64Url>` (supporting PEM or 32-byte raw keys, shared test vectors in `tests/vectors/licence-token-v1.json`), and `tests/env-example.test.ts` checks uncommented `.env.example` keys strictly against Section 3 (L4).
 - Section 5.3 POS contract note: `POST /api/activate` and `POST /api/validate` emit additive `edition`, `features`, `locked_capabilities`, `schedule`, and `token` (and enforce L3 overdue-charge locks on validate) whenever `licenses.edition` is present or `include_token: true` is sent, keeping existing L1 fixtures passing without rewriting fixtures (L5).
+- PostgreSQL `now()` / `DEFAULT now()` is constant across statements within one transaction: FIFO `goods_receipt_items` consumption must tie-break by monotonic `seq BIGSERIAL` (`hardware-14`) after `received_on ASC`, never `created_at` + random UUID (HW3).
+- Under Next.js 16 `cacheComponents`, Client Components must not call `new Date()` in initial render/`useState` initializers (fails `next build` prerender on `/`); default empty state on mount and resolve Colombo current month/date on the server API instead (FN4).
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 
