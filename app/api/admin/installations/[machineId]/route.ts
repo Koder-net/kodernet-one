@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
-import { isAuthorized } from '@/lib/auth.ts'
+import { isAuthorized, getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { normalizeDbMoney, normalizeDbMoneyOrNull } from '@/lib/format.ts'
 import { clientIp } from '@/lib/http.ts'
@@ -119,7 +119,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
 
 /** Update admin-owned fields on an installation (currently: nickname). */
 export async function PATCH(req: NextRequest, ctx: Ctx) {
-  if (!(await isAuthorized(req))) {
+  const actor = await getActor(req)
+  if (!actor) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -135,7 +136,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   const nickname = body.nickname?.trim() || null
 
   await sql`UPDATE installations SET nickname = ${nickname} WHERE machine_id = ${machineId}`
-  await logAdminAction('installation_rename', machineId, { nickname }, clientIp(req.headers))
+  await logAdminAction(actor.id, 'installation_rename', machineId, { nickname }, clientIp(req.headers))
 
   return NextResponse.json({ success: true })
 }

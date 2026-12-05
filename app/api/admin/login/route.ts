@@ -32,22 +32,22 @@ export async function POST(req: NextRequest) {
 
   if (body.secret !== undefined) {
     if (!isValidAdminSecret(text(body.secret))) {
-      await logAdminAction('login_failed', null, { method: 'admin-secret' }, ip)
+      await logAdminAction(null, 'login_failed', null, { method: 'admin-secret' }, ip)
       return refuse('Incorrect admin secret')
     }
     await startSession(null)
-    await logAdminAction('login', null, { method: 'admin-secret' }, ip)
+    await logAdminAction('break-glass', 'login', null, { method: 'admin-secret' }, ip)
     return NextResponse.json({ success: true })
   }
 
   const username = normalizeUsername(body.username)
   const result = await checkStaffLogin(username, text(body.password), text(body.code), new Date())
   if (!result.ok) {
-    await logAdminAction('login_failed', result.userId, { method: 'password' }, ip)
+    await logAdminAction(null, 'login_failed', result.userId, { method: 'password' }, ip)
     // One message for every cause, so it does not say which usernames exist.
     return refuse('Sign in failed. Check the username, password and code, or wait 15 minutes.')
   }
   await startSession(result.userId)
-  await logAdminAction('login', result.userId, { method: 'password' }, ip)
+  await logAdminAction(result.userId, 'login', result.userId, { method: 'password' }, ip)
   return NextResponse.json({ success: true })
 }

@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import { getPool } from '@/lib/db.ts'
 import { MigrationError, runMigrations } from '@/lib/db/migrate.ts'
 import { MIGRATIONS } from '@/lib/db/migrations.ts'
-import { isAuthorized } from '@/lib/auth.ts'
+import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
@@ -12,7 +12,8 @@ export async function OPTIONS() {
 
 /** Applies the migrations in lib/db/migrations.ts that have not run yet. */
 export async function POST(req: NextRequest) {
-  if (!(await isAuthorized(req))) return unauthorized()
+  const actor = await getActor(req)
+  if (!actor) return unauthorized()
 
   let applied: string[]
   try {
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (applied.length > 0) {
-    await logAdminAction('schema_migrate', null, { applied }, clientIp(req.headers))
+    await logAdminAction(actor.id, 'schema_migrate', null, { applied }, clientIp(req.headers))
   }
 
   return ok({ success: true, message: 'Tables ready', applied })

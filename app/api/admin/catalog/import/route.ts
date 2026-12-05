@@ -5,7 +5,7 @@ import { fetchPriceRows, readSheetsConfig } from '@/lib/catalog/sheets.ts'
 import { commitImport, previewImport } from '@/lib/db/catalog-import.ts'
 import type { ImportPlan } from '@/lib/catalog/import-plan.ts'
 import { toDbNumeric } from '@/lib/money.ts'
-import { isAuthorized } from '@/lib/auth.ts'
+import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
@@ -39,7 +39,8 @@ function answer(items: CatalogItem[], issues: ImportIssue[], plan: ImportPlan, r
  * A commit reads the sheet again, so it stores what the sheet says at that moment.
  */
 export async function POST(req: NextRequest) {
-  if (!(await isAuthorized(req))) return unauthorized()
+  const actor = await getActor(req)
+  if (!actor) return unauthorized()
 
   const body = (await req.json().catch(() => null)) as { commit?: unknown } | null
   const commit = body?.commit === true
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
 
       const { runId, plan } = await commitImport(client, parsed.items, issues)
       await logAdminAction(
+        actor.id,
         'catalog_import',
         runId,
         { added: plan.added.length, prices_changed: plan.priceChanges.length, issues: issues.length },

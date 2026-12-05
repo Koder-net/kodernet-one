@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
-import { isAuthorized } from '@/lib/auth.ts'
+import { isAuthorized, getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { clientIp } from '@/lib/http.ts'
 
@@ -50,7 +50,8 @@ export async function GET(req: NextRequest) {
  * away so the panel reflects intent even before the device next checks in.
  */
 export async function POST(req: NextRequest) {
-  if (!(await isAuthorized(req))) {
+  const actor = await getActor(req)
+  if (!actor) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -118,6 +119,7 @@ export async function POST(req: NextRequest) {
   }
 
   await logAdminAction(
+    actor.id,
     `command_${type}`,
     machineIds.length === 1 ? machineIds[0] : `${machineIds.length} devices`,
     { type, payload: payload ?? null, count: machineIds.length },

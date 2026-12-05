@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { sql } from '@/lib/db.ts'
-import { isAuthorized } from '@/lib/auth.ts'
+import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
@@ -11,7 +11,8 @@ export async function OPTIONS() {
 const VALID_TYPES = ['lifetime', '1year', '6month']
 
 export async function POST(req: NextRequest) {
-  if (!(await isAuthorized(req))) return unauthorized()
+  const actor = await getActor(req)
+  if (!actor) return unauthorized()
 
   let body: { key?: string; customer_name?: string; notes?: string; type?: string }
   try {
@@ -51,6 +52,6 @@ export async function POST(req: NextRequest) {
     WHERE key = ${key}
   `
 
-  await logAdminAction('license_update', key, { customer_name, type }, clientIp(req.headers))
+  await logAdminAction(actor.id, 'license_update', key, { customer_name, type }, clientIp(req.headers))
   return ok({ success: true })
 }

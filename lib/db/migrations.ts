@@ -345,4 +345,10 @@ ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ
 ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMPTZ
 `,
   },
+  {
+    id: "fleet-23-admin-audit-actor-id",
+    sql: `
+ALTER TABLE admin_audit ADD COLUMN IF NOT EXISTS actor_id TEXT
+`,
+  },
 ];

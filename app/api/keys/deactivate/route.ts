@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { sql } from '@/lib/db.ts'
-import { isAuthorized } from '@/lib/auth.ts'
+import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
@@ -9,7 +9,8 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await isAuthorized(req))) return unauthorized()
+  const actor = await getActor(req)
+  if (!actor) return unauthorized()
 
   let key: string
   try {
@@ -27,6 +28,6 @@ export async function POST(req: NextRequest) {
 
   if (result.length === 0) return fail('Key not found', 404)
 
-  await logAdminAction('license_deactivate', key, null, clientIp(req.headers))
+  await logAdminAction(actor.id, 'license_deactivate', key, null, clientIp(req.headers))
   return ok({ success: true, message: 'License deactivated' })
 }

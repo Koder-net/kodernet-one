@@ -168,3 +168,6 @@ CREATE TABLE IF NOT EXISTS admin_audit (
 );
 
 CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit (created_at DESC);
+
+-- Who did it: a staff account id, or break-glass (F10).
+ALTER TABLE admin_audit ADD COLUMN IF NOT EXISTS actor_id TEXT;

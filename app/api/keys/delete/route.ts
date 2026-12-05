@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { sql } from '@/lib/db.ts'
-import { isAuthorized } from '@/lib/auth.ts'
+import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
@@ -14,7 +14,8 @@ export async function OPTIONS() {
  * the customer's running install. Deactivate those instead.
  */
 export async function POST(req: NextRequest) {
-  if (!(await isAuthorized(req))) return unauthorized()
+  const actor = await getActor(req)
+  if (!actor) return unauthorized()
 
   let key: string
   try {
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
   }
 
   await sql`DELETE FROM licenses WHERE key = ${key}`
-  await logAdminAction('license_delete', key, { type: license.type }, clientIp(req.headers))
+  await logAdminAction(actor.id, 'license_delete', key, { type: license.type }, clientIp(req.headers))
 
   return ok({ success: true, message: 'Unused key deleted' })
 }

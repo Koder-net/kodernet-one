@@ -39,7 +39,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           totp_last_step = NULL, failed_logins = 0, locked_until = NULL, sessions_valid_after = ${new Date()}
       WHERE id = ${id}
     `
-    await logAdminAction('staff_reset_sign_in', id, null, clientIp(req.headers))
+    await logAdminAction(actor.id, 'staff_reset_sign_in', id, null, clientIp(req.headers))
     return ok({ success: true, totpSecret, otpauthUri: otpauthUri(target.username, totpSecret) })
   }
   if (body?.disabled && actor.id === id) return fail('You cannot disable your own account', 409)
@@ -50,6 +50,6 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     WHERE id = ${id}
   `
 
-  await logAdminAction(body?.disabled ? 'staff_disable' : 'staff_enable', id, null, clientIp(req.headers))
+  await logAdminAction(actor.id, body?.disabled ? 'staff_disable' : 'staff_enable', id, null, clientIp(req.headers))
   return ok({ success: true })
 }

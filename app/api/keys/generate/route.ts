@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { generateLicenseKey, keyHashPrefix } from '@/lib/keygen.ts'
-import { isAuthorized } from '@/lib/auth.ts'
+import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
@@ -12,7 +12,8 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await isAuthorized(req))) return unauthorized()
+  const actor = await getActor(req)
+  if (!actor) return unauthorized()
 
   let customer_name: string | undefined, notes: string | undefined,
     type = 'lifetime', count = 1
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
   }
 
   await logAdminAction(
+    actor.id,
     'license_generate',
     customer_name ?? null,
     { count: keys.length, type, key_ids: keyIds, key_hashes: keyHashes },

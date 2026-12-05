@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { sql } from '@/lib/db.ts'
-import { isAuthorized } from '@/lib/auth.ts'
+import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
@@ -11,7 +11,8 @@ export async function OPTIONS() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await isAuthorized(req))) return unauthorized()
+  const actor = await getActor(req)
+  if (!actor) return unauthorized()
 
   let key: string
   try {
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
       WHERE key = ${key}
     `
     await logAdminAction(
+      actor.id,
       'license_payment',
       key,
       { installment: newPaid, total, completed: true },
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
   `
 
   await logAdminAction(
+    actor.id,
     'license_payment',
     key,
     { installment: newPaid, total, completed: false },

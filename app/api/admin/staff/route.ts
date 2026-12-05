@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
   if (rows.length === 0) return fail('That username is taken', 409)
 
   // The id only: names are personal data (5.8).
-  await logAdminAction('staff_create', id, { role }, clientIp(req.headers))
+  await logAdminAction(actor.id, 'staff_create', id, { role }, clientIp(req.headers))
   // The secret is shown this once, for the person's authenticator app.
   return ok({ success: true, id, totpSecret, otpauthUri: otpauthUri(username, totpSecret) }, { status: 201 })
 }
