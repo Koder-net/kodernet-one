@@ -1,0 +1,304 @@
+// Ordered schema migrations, one DDL statement each (AGENTS.md 5.2).
+// db/fleet.sql and db/catalog.sql are the readable copies. A test fails if they differ.
+// Never edit or reorder an entry that has been applied: add a new one at the end.
+
+export type Migration = { id: string; sql: string };
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    id: "fleet-01-licenses",
+    sql: `
+CREATE TABLE IF NOT EXISTS licenses (
+  id            SERIAL PRIMARY KEY,
+  key           VARCHAR(50)  UNIQUE NOT NULL,
+  machine_id    VARCHAR(255),
+  type          VARCHAR(20)  NOT NULL DEFAULT 'lifetime',
+  activated_at  TIMESTAMPTZ,
+  expires_at    TIMESTAMPTZ,
+  is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
+  customer_name VARCHAR(255),
+  notes         TEXT,
+  created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+)
+`,
+  },
+  {
+    id: "fleet-02-licenses-type",
+    sql: `
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS type VARCHAR(20) NOT NULL DEFAULT 'lifetime'
+`,
+  },
+  {
+    id: "fleet-03-licenses-expires-at",
+    sql: `
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ
+`,
+  },
+  {
+    id: "fleet-04-licenses-installments-paid",
+    sql: `
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS installments_paid INT NOT NULL DEFAULT 0
+`,
+  },
+  {
+    id: "fleet-05-installations",
+    sql: `
+CREATE TABLE IF NOT EXISTS installations (
+  id               SERIAL PRIMARY KEY,
+  machine_id       VARCHAR(255) UNIQUE NOT NULL,
+  hostname         VARCHAR(255),
+  cpu_model        VARCHAR(255),
+  platform         VARCHAR(50),
+  os_version       VARCHAR(100),
+  arch             VARCHAR(20),
+  total_ram_gb     NUMERIC(5,1),
+  app_version      VARCHAR(20),
+  ip_address       VARCHAR(50),
+  country          VARCHAR(100),
+  city             VARCHAR(100),
+  trial_started_at TIMESTAMPTZ,
+  last_seen_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  license_key      VARCHAR(50),
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)
+`,
+  },
+  {
+    id: "fleet-06-installations-is-locked",
+    sql: `
+ALTER TABLE installations ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT FALSE
+`,
+  },
+  {
+    id: "fleet-07-installations-lock-reason",
+    sql: `
+ALTER TABLE installations ADD COLUMN IF NOT EXISTS lock_reason TEXT
+`,
+  },
+  {
+    id: "fleet-08-installations-nickname",
+    sql: `
+ALTER TABLE installations ADD COLUMN IF NOT EXISTS nickname VARCHAR(255)
+`,
+  },
+  {
+    id: "fleet-09-installations-last-heartbeat-at",
+    sql: `
+ALTER TABLE installations ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ
+`,
+  },
+  {
+    id: "fleet-10-installation-stats",
+    sql: `
+CREATE TABLE IF NOT EXISTS installation_stats (
+  machine_id      VARCHAR(255) PRIMARY KEY,
+  db_size_mb      NUMERIC(10,2),
+  disk_free_gb    NUMERIC(10,2),
+  disk_total_gb   NUMERIC(10,2),
+  ram_used_gb     NUMERIC(10,2),
+  uptime_seconds  BIGINT,
+  app_version     VARCHAR(20),
+  last_backup_at  TIMESTAMPTZ,
+  sales_today     INT     DEFAULT 0,
+  revenue_today   NUMERIC(14,2) DEFAULT 0,
+  sales_total     INT     DEFAULT 0,
+  revenue_total   NUMERIC(14,2) DEFAULT 0,
+  pos_user_count  INT     DEFAULT 0,
+  branch_count    INT     DEFAULT 0,
+  product_count   INT     DEFAULT 0,
+  customer_count  INT     DEFAULT 0,
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)
+`,
+  },
+  {
+    id: "fleet-11-pos-users",
+    sql: `
+CREATE TABLE IF NOT EXISTS pos_users (
+  id             SERIAL PRIMARY KEY,
+  machine_id     VARCHAR(255) NOT NULL,
+  pos_user_id    VARCHAR(64),
+  username       VARCHAR(255),
+  name           VARCHAR(255),
+  role           VARCHAR(50),
+  active         BOOLEAN DEFAULT TRUE,
+  last_login_at  TIMESTAMPTZ,
+  synced_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (machine_id, pos_user_id)
+)
+`,
+  },
+  {
+    id: "fleet-12-pos-branches",
+    sql: `
+CREATE TABLE IF NOT EXISTS pos_branches (
+  id            SERIAL PRIMARY KEY,
+  machine_id    VARCHAR(255) NOT NULL,
+  pos_branch_id VARCHAR(64),
+  name          VARCHAR(255),
+  address       TEXT,
+  phone         VARCHAR(50),
+  is_default    BOOLEAN DEFAULT FALSE,
+  active        BOOLEAN DEFAULT TRUE,
+  synced_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (machine_id, pos_branch_id)
+)
+`,
+  },
+  {
+    id: "fleet-13-pos-users-text-id",
+    sql: `
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'pos_users'
+               AND column_name = 'pos_user_id' AND data_type <> 'character varying') THEN
+    ALTER TABLE pos_users ALTER COLUMN pos_user_id TYPE VARCHAR(64) USING pos_user_id::text;
+  END IF;
+END $$
+`,
+  },
+  {
+    id: "fleet-14-pos-branches-text-id",
+    sql: `
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'pos_branches'
+               AND column_name = 'pos_branch_id' AND data_type <> 'character varying') THEN
+    ALTER TABLE pos_branches ALTER COLUMN pos_branch_id TYPE VARCHAR(64) USING pos_branch_id::text;
+  END IF;
+END $$
+`,
+  },
+  {
+    id: "fleet-15-daily-stats",
+    sql: `
+CREATE TABLE IF NOT EXISTS daily_stats (
+  machine_id   VARCHAR(255) NOT NULL,
+  date         DATE NOT NULL,
+  sales_count  INT DEFAULT 0,
+  revenue      NUMERIC(14,2) DEFAULT 0,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (machine_id, date)
+)
+`,
+  },
+  {
+    id: "fleet-16-remote-logs",
+    sql: `
+CREATE TABLE IF NOT EXISTS remote_logs (
+  id             BIGSERIAL PRIMARY KEY,
+  machine_id     VARCHAR(255) NOT NULL,
+  level          VARCHAR(20)  NOT NULL DEFAULT 'info',
+  category       VARCHAR(50),
+  message        TEXT         NOT NULL,
+  meta           JSONB,
+  pos_created_at TIMESTAMPTZ,
+  created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+)
+`,
+  },
+  {
+    id: "fleet-17-remote-logs-machine-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS idx_remote_logs_machine ON remote_logs (machine_id, created_at DESC)
+`,
+  },
+  {
+    id: "fleet-18-remote-logs-level-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS idx_remote_logs_level ON remote_logs (level, created_at DESC)
+`,
+  },
+  {
+    id: "fleet-19-commands",
+    sql: `
+CREATE TABLE IF NOT EXISTS commands (
+  id           SERIAL PRIMARY KEY,
+  machine_id   VARCHAR(255) NOT NULL,
+  type         VARCHAR(50)  NOT NULL,
+  payload      JSONB,
+  status       VARCHAR(20)  NOT NULL DEFAULT 'pending',
+  result       TEXT,
+  created_by   VARCHAR(100),
+  created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  delivered_at TIMESTAMPTZ,
+  acked_at     TIMESTAMPTZ
+)
+`,
+  },
+  {
+    id: "fleet-20-commands-pending-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS idx_commands_pending ON commands (machine_id, status)
+`,
+  },
+  {
+    id: "fleet-21-admin-audit",
+    sql: `
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id         BIGSERIAL PRIMARY KEY,
+  action     VARCHAR(100) NOT NULL,
+  target     VARCHAR(255),
+  detail     JSONB,
+  ip_address VARCHAR(50),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+)
+`,
+  },
+  {
+    id: "fleet-22-admin-audit-created-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit (created_at DESC)
+`,
+  },
+  {
+    id: "catalog-01-items",
+    sql: `
+CREATE TABLE IF NOT EXISTS catalog_items (
+  id             TEXT          PRIMARY KEY,
+  code           TEXT          NOT NULL UNIQUE,
+  kind           TEXT          NOT NULL CHECK (kind IN ('software', 'hardware')),
+  name           TEXT          NOT NULL,
+  item_condition TEXT          CHECK (item_condition IN ('new', 'used')),
+  description    TEXT          NOT NULL DEFAULT '',
+  price          NUMERIC(14,2) NOT NULL CHECK (price > 0),
+  created_at     TIMESTAMPTZ   NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ   NOT NULL DEFAULT now(),
+  CHECK ((kind = 'hardware') = (item_condition IS NOT NULL))
+)
+`,
+  },
+  {
+    id: "catalog-02-import-runs",
+    sql: `
+CREATE TABLE IF NOT EXISTS catalog_import_runs (
+  id             TEXT        PRIMARY KEY,
+  items_seen     INTEGER     NOT NULL,
+  items_added    INTEGER     NOT NULL,
+  prices_changed INTEGER     NOT NULL,
+  issues         JSONB       NOT NULL DEFAULT '[]'::jsonb,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "catalog-03-price-history",
+    sql: `
+CREATE TABLE IF NOT EXISTS catalog_price_history (
+  id            TEXT          PRIMARY KEY,
+  item_id       TEXT          NOT NULL REFERENCES catalog_items (id),
+  import_run_id TEXT          NOT NULL REFERENCES catalog_import_runs (id),
+  old_price     NUMERIC(14,2),
+  new_price     NUMERIC(14,2) NOT NULL CHECK (new_price > 0),
+  changed_at    TIMESTAMPTZ   NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "catalog-04-price-history-item-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS catalog_price_history_item_idx
+  ON catalog_price_history (item_id, changed_at)
+`,
+  },
+];

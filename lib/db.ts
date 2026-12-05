@@ -16,6 +16,9 @@ export function getPool(): Pool {
       ssl: { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true },
       max: 5,
     });
+    // Without a listener, a dropped idle connection stops the Node process.
+    // The error itself is not logged: its message can name the database host.
+    globalThis.kodernetPool.on("error", () => console.error("[db] an idle connection was lost"));
   }
   return globalThis.kodernetPool;
 }

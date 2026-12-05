@@ -486,6 +486,7 @@ lib/
   catalog/           PURE: price-sheet importer (F18); sheet reader (F13)
   db.ts              PostgreSQL pool and `sql` tag for Aiven (pg, D30)
   db/migrations.ts   ordered migration list (F6)
+  db/migrate.ts      applies the unapplied migrations (F6)
   auth.ts            admin session and secret checks (F19; F8, F9)
   audit.ts           logAdminAction (F19; F10)
   format.ts          display helpers
@@ -494,6 +495,7 @@ lib/
   licensing/         PURE: schedule.ts (L3), token signing (L4)
 db/
   catalog.sql        readable catalog DDL (F18; matched by F6)
+  fleet.sql          readable licence and fleet DDL (F6)
 tests/
   *.test.ts          node:test unit tests (npm test)
   fixtures/          sample sheet rows
@@ -539,6 +541,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | F12 | done | antigravity-2026-12-05-a | 2026-12-05 10:25 | `app/api/keys/generate/route.ts`, `lib/keygen.ts`, `tests/keygen.test.ts`, `AGENTS.md` | `npm run check` (30 tests, 0 lint errors, 1 pre-existing warning in `components/ui.tsx`, tsc exit 0) and `npm run build`: exit 0. Not run against DB (`DATABASE_CA_CERT` / `ADMIN_SECRET` not set). | `keys/generate` now inserts with `RETURNING id` and logs `{ count, type, key_ids, key_hashes }` via `keyHashPrefix` (12-char SHA-256 hex prefix) instead of plaintext `keys`; HTTP response still returns `keys` once at creation. Existing `admin_audit` rows noted in Section 12. Marked `done` at the owner's request. |
 | F21 | done | antigravity-2026-12-05-a | 2026-12-05 10:28 | `lib/redirect.ts`, `app/login/page.tsx`, `tests/redirect.test.ts`, `AGENTS.md` | `npm run check` (34 tests, 0 lint errors, 1 pre-existing warning in `components/ui.tsx`, tsc exit 0) and `npm run build`: exit 0. | Added pure `safeNextPath` in `lib/redirect.ts` rejecting non-app origins, protocol-relative `//`, backslashes, control chars, and dot-segment double slashes; wired into `app/login/page.tsx`. Marked `done` at the owner's request. |
 | F20 | done | antigravity-2026-12-05-a | 2026-12-05 10:42 | `app/api/admin/{overview,installations,installations/[machineId]}/route.ts`, `app/(admin)/{page,installations/page,installations/[machineId]/page}.tsx`, `lib/format.ts`, `components/Chart.tsx`, `tests/format.test.ts`, `AGENTS.md` | `npm run check` (38 tests, 0 lint errors, 1 pre-existing warning in `components/ui.tsx`, tsc exit 0) and `npm run build`: exit 0. Not rendered in browser (`DATABASE_CA_CERT` / `ADMIN_SECRET` not set during build check). | Removed `::float` on revenue columns in admin API queries; normalized with `fromDbNumeric` / `toDbNumeric`. Rewrote `fmtMoney` to use `fromDbNumeric` and `formatRs`; added `MoneyTrend` in `components/Chart.tsx` using `niceMaxCents` and `fmtCompactRs` (exact `Cents` tooltips, `bigint` axis scaling). Non-money telemetry (`db_size_mb`, `disk_*_gb`, `total_ram_gb`) left as `::float`. Also updated Section 8 (`F6`, `F7`, `F13`, `F22`) and Section 10 (`Q1`, `Q2`, `Q11`) per owner. Marked `done` at the owner's request. |
+| F6 | ready | claude-code-2026-12-05-a | 2026-12-05 10:56 | `lib/db/{migrations,migrate}.ts`, `db/fleet.sql`, `app/api/setup/route.ts`, `lib/db.ts` (pool `error` listener), `tests/{migrations,migrate}.test.ts`, `AGENTS.md` | `npm run check` (46 tests, 0 lint errors, 1 known warning, tsc) and `npm run build`: exit 0. Development database, new and empty (0 tables before; TLS, PostgreSQL 18.7), `next dev`, 2026-12-05 10:55 UTC. `POST /api/setup` run 1: 200, applied 26. Run 2: 200, applied 0. After: 13 tables, 4 `idx_` indexes, 26 `schema_migrations` rows, one `schema_migrate` audit row. GET `keys/list`, `installations`, `admin/{overview,installations,logs,commands}`: 200. | The owner created the empty database for this (chat, 2026-12-05); the earlier one was not written to. The 22 license-server statements from `/api/setup` are now migrations, with the 4 catalog ones. `/api/setup` also returns `applied` and audits a run that applied something. No new dependency. Committed on `main` with the owner's approval (chat, 2026-12-05); not pushed. |
 
 ### 11.2 Archive
 
@@ -551,7 +554,9 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - Work only in `D:\KODERNET\kodernet-one` on `main`. Do not create git worktrees, other folders or branches (Q9, 6.2).
 - The ported license-server code first built in F19. The only build errors came from `cacheComponents`: a client component that reads `params` or `usePathname` needs a `Suspense` boundary. Typecheck passed.
 - The app needs `DATABASE_CA_CERT` and `ADMIN_SECRET` in `.env.local`. A `ca.pem` file is not read. Without the first, every database call fails; without the second, sign-in fails. Found in F19.
-- The pool in `lib/db.ts` (5.2) has no `error` listener, so a dropped idle connection can stop the Node process. Consider adding one in F6. Found in F19.
+- A `pg` pool with no `error` listener lets a dropped idle connection stop the Node process. `lib/db.ts` has one since F6; keep it.
+- The server's `defaultdb` holds PascalCase tables and a `prisma_contract` schema from an earlier Prisma build, with a few user and role rows. The app now uses a separate database on the same server, created by the owner. Do not point `DATABASE_URL` back at `defaultdb`, and do not drop or change it without an owner decision. A database name that does not exist fails with error 3D000 (F6).
+- `runMigrations` applies all pending entries in one transaction, so one failure applies none of them. Never edit an applied entry: add a new one, and add the same statement to the `db/*.sql` copy (F6).
 - The in-app browser preview reads `D:\KODERNET\.claude\launch.json`, not a file inside this repository (F19).
 - On a fresh clone, `tsc` fails with `Cannot find name 'LayoutProps'` until Next.js has generated its types. Run `npx next typegen` before `npm run check`. CI needs this step too (F16). Found in F18.
 - A catalog item's `code` comes from its name, plus the condition for hardware. Renaming an item in the sheet therefore looks like a new item. Handle that in the import (F14). Found in F18.
