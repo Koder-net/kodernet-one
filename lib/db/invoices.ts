@@ -1,8 +1,10 @@
 // The database side of invoices (S1). Invoices are never changed or deleted,
 // which is what keeps the numbers without gaps.
 import { randomUUID } from "node:crypto";
+import { colomboDate } from "../input.ts";
 import { fromDbNumeric, toDbNumeric } from "../money.ts";
 import { formatInvoiceNumber, invoiceYear, type NewInvoice, type NewPayment } from "../sales/invoice.ts";
+import { addTransaction } from "./accounts.ts";
 import { inTransaction, type QueryClient } from "./transaction.ts";
 
 /**
@@ -56,8 +58,8 @@ export function addPayment(
 ): Promise<PaymentResult> {
   return inTransaction(client, "BEGIN", async (): Promise<PaymentResult> => {
     // Locks the invoice, so two payments cannot both see the same balance.
-    const found = await client.query("SELECT id, voided_at FROM invoices WHERE id = $1 FOR UPDATE", [invoiceId]);
-    const invoice = found.rows[0] as { id: string; voided_at?: string | null } | undefined;
+    const found = await client.query("SELECT id, number, voided_at FROM invoices WHERE id = $1 FOR UPDATE", [invoiceId]);
+    const invoice = found.rows[0] as { id: string; number?: string; voided_at?: string | null } | undefined;
     if (!invoice) return { ok: false, status: 404, reason: "There is no such invoice" };
     if (invoice.voided_at != null) {
       return { ok: false, status: 409, reason: "A voided invoice cannot take a payment" };
@@ -72,12 +74,46 @@ export function addPayment(
       return { ok: false, status: 409, reason: "The payment is more than is still owed" };
     }
 
+    let transactionId: string | null = null;
+    if (payment.accountId) {
+      transactionId = await addTransaction(
+        client,
+        payment.accountId,
+        {
+          amountCents: payment.amountCents,
+          description: `Invoice ${invoice.number ?? invoiceId} payment (${payment.method})`,
+          occurredOn: payment.paidOn,
+        },
+        actorId,
+      );
+      if (transactionId === null) {
+        return { ok: false, status: 404, reason: "There is no such account" };
+      }
+    }
+
     const id = randomUUID();
-    await client.query(
-      `INSERT INTO invoice_payments (id, invoice_id, amount, method, paid_on, recorded_by)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [id, invoiceId, toDbNumeric(payment.amountCents), payment.method, payment.paidOn, actorId],
-    );
+    if (payment.accountId) {
+      await client.query(
+        `INSERT INTO invoice_payments (id, invoice_id, amount, method, paid_on, recorded_by, account_id, transaction_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          id,
+          invoiceId,
+          toDbNumeric(payment.amountCents),
+          payment.method,
+          payment.paidOn,
+          actorId,
+          payment.accountId,
+          transactionId,
+        ],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO invoice_payments (id, invoice_id, amount, method, paid_on, recorded_by)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [id, invoiceId, toDbNumeric(payment.amountCents), payment.method, payment.paidOn, actorId],
+      );
+    }
     return { ok: true, id };
   });
 }
@@ -113,17 +149,20 @@ export function voidInvoice(
   });
 }
 
-/** Marks a payment reversed while keeping its row on record. */
+/** Marks a payment reversed while keeping its row on record, posting an offsetting account withdrawal if linked. */
 export function reversePayment(
   client: QueryClient,
   invoiceId: string,
   paymentId: string,
   reason: string,
   actorId: string,
+  todayColombo = colomboDate(new Date()),
 ): Promise<InvoiceMutationResult> {
   return inTransaction(client, "BEGIN", async (): Promise<InvoiceMutationResult> => {
-    const foundInvoice = await client.query("SELECT id, voided_at FROM invoices WHERE id = $1 FOR UPDATE", [invoiceId]);
-    const invoice = foundInvoice.rows[0] as { id: string; voided_at?: string | null } | undefined;
+    const foundInvoice = await client.query("SELECT id, number, voided_at FROM invoices WHERE id = $1 FOR UPDATE", [
+      invoiceId,
+    ]);
+    const invoice = foundInvoice.rows[0] as { id: string; number?: string; voided_at?: string | null } | undefined;
     if (!invoice) return { ok: false, status: 404, reason: "There is no such invoice" };
     if (invoice.voided_at != null) return { ok: false, status: 409, reason: "A voided invoice cannot reverse a payment" };
 
@@ -131,10 +170,27 @@ export function reversePayment(
       `UPDATE invoice_payments
        SET reversed_by = $3, reversed_at = now(), reversal_reason = $4
        WHERE id = $1 AND invoice_id = $2 AND reversed_at IS NULL
-       RETURNING id`,
+       RETURNING id, amount, method, account_id`,
       [paymentId, invoiceId, actorId, reason],
     );
-    if (updated.rows.length > 0) return { ok: true };
+    const reversed = updated.rows[0] as
+      | { id: string; amount?: string; method?: string; account_id?: string | null }
+      | undefined;
+    if (reversed) {
+      if (reversed.account_id && reversed.amount) {
+        await addTransaction(
+          client,
+          reversed.account_id,
+          {
+            amountCents: -fromDbNumeric(reversed.amount),
+            description: `Reversal: Invoice ${invoice.number ?? invoiceId} payment (${reversed.method ?? "payment"})`,
+            occurredOn: todayColombo,
+          },
+          actorId,
+        );
+      }
+      return { ok: true };
+    }
 
     const foundPayment = await client.query(
       "SELECT reversed_at FROM invoice_payments WHERE id = $1 AND invoice_id = $2",

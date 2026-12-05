@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { usePolling } from '@/components/hooks'
 import { Ban, CheckCircle2, Clock3, CreditCard, FileText, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import {
@@ -61,6 +62,14 @@ interface InvoicePayment {
   reversed_by: string | null
   reversed_at: string | null
   reversal_reason: string | null
+  account_id: string | null
+  account_name: string | null
+}
+
+interface AccountOption {
+  id: string
+  name: string
+  balance: string
 }
 
 interface InvoiceDetail {
@@ -244,6 +253,7 @@ function InvoiceDetailModal({
                     <tr>
                       <th className={tableCls.th}>Paid on</th>
                       <th className={tableCls.th}>Method</th>
+                      <th className={tableCls.th}>Account</th>
                       <th className={`${tableCls.th} text-right`}>Amount</th>
                       <th className={tableCls.th}>Status</th>
                       <th className={tableCls.th}>
@@ -258,6 +268,7 @@ function InvoiceDetailModal({
                         <tr key={p.id} className="border-t border-border">
                           <td className="px-5 py-2.5 whitespace-nowrap text-muted-foreground">{fmtDate(p.paid_on)}</td>
                           <td className="px-5 py-2.5 capitalize text-foreground">{p.method}</td>
+                          <td className="px-5 py-2.5 text-xs text-muted-foreground">{p.account_name ?? '—'}</td>
                           <td
                             className={`px-5 py-2.5 text-right tabular-nums font-medium ${
                               reversed ? 'line-through text-faint' : 'text-foreground'
@@ -322,6 +333,7 @@ function InvoiceDetailModal({
 export default function InvoicesPage() {
   const { data, loading, error, reload } = usePolling<{ invoices: InvoiceRow[] }>('/api/admin/invoices')
   const catalogRes = usePolling<{ items: CatalogItem[] }>('/api/admin/catalog')
+  const accountsRes = usePolling<{ accounts: AccountOption[] }>('/api/admin/accounts')
 
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid' | 'voided'>('all')
   const [search, setSearch] = useState('')
@@ -337,6 +349,7 @@ export default function InvoicesPage() {
   const [paying, setPaying] = useState<InvoiceRow | null>(null)
   const [payAmount, setPayAmount] = useState('')
   const [payMethod, setPayMethod] = useState('cash')
+  const [payAccountId, setPayAccountId] = useState('')
   const [payDate, setPayDate] = useState('')
   const [payError, setPayError] = useState('')
 
@@ -353,6 +366,7 @@ export default function InvoicesPage() {
 
   const invoices = useMemo(() => data?.invoices ?? [], [data])
   const catalogItems = useMemo(() => catalogRes.data?.items ?? [], [catalogRes.data])
+  const accounts = useMemo(() => accountsRes.data?.accounts ?? [], [accountsRes.data])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -390,6 +404,7 @@ export default function InvoicesPage() {
     setPaying(inv)
     setPayAmount(inv.balance)
     setPayMethod('cash')
+    setPayAccountId(accounts[0]?.id ?? '')
     setPayDate(colomboDate(new Date()))
     setPayError('')
   }
@@ -438,12 +453,14 @@ export default function InvoicesPage() {
           amount: payAmount,
           method: payMethod,
           paidOn: payDate || undefined,
+          accountId: payAccountId,
         }),
       })
       setPaying(null)
       setDetailVersion((v) => v + 1)
-      say('Payment recorded')
+      say('Payment recorded and posted to account')
       reload()
+      accountsRes.reload()
     } catch (e) {
       setPayError(e instanceof Error ? e.message : 'Could not record payment')
     } finally {
@@ -488,6 +505,7 @@ export default function InvoicesPage() {
       setDetailVersion((v) => v + 1)
       say('Payment reversed')
       reload()
+      accountsRes.reload()
     } catch (e) {
       setReverseError(e instanceof Error ? e.message : 'Could not reverse payment')
     } finally {
@@ -502,7 +520,7 @@ export default function InvoicesPage() {
     <Page>
       <PageHeader
         title="Invoices"
-        sub="Gap-free KN invoices, payments, voids and payment reversals (no tax until D12 is decided)."
+        sub="Gap-free KN invoices, payments, voids and reversals (no tax until D12). Payments and reversals update the selected account."
       >
         <Button icon={Plus} onClick={openIssue}>
           Issue invoice
@@ -799,6 +817,25 @@ export default function InvoicesPage() {
                 </Select>
               </Field>
             </div>
+            {accounts.length === 0 ? (
+              <p role="alert" className="rounded-2xl bg-warn/10 px-4 py-3 text-sm text-warn">
+                No accounts exist yet.{' '}
+                <Link href="/accounts" className="font-semibold underline">
+                  Create an account
+                </Link>{' '}
+                first to record payments.
+              </p>
+            ) : (
+              <Field label="Deposit to account">
+                <Select value={payAccountId} onChange={setPayAccountId}>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({fmtMoney(a.balance)})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
             <Field label="Paid on" hint="Sri Lanka date (YYYY-MM-DD)">
               <Input type="date" value={payDate} onChange={setPayDate} />
             </Field>
@@ -811,7 +848,7 @@ export default function InvoicesPage() {
               <Button variant="secondary" onClick={() => setPaying(null)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={busy || !payAmount.trim()}>
+              <Button type="submit" disabled={busy || !payAmount.trim() || !payAccountId}>
                 {busy ? 'Saving…' : 'Record payment'}
               </Button>
             </div>

@@ -11,7 +11,7 @@ const MAX_TOTAL = BigInt("99999999999999");
 
 export type InvoiceLine = { description: string; unitPriceCents: Cents; quantity: number };
 export type NewInvoice = { customerName: string; lines: InvoiceLine[] };
-export type NewPayment = { amountCents: Cents; method: string; paidOn: string };
+export type NewPayment = { amountCents: Cents; method: string; paidOn: string; accountId?: string };
 
 /** `KN-2026-0001`. The sequence starts again each year and may pass four digits. */
 export function formatInvoiceNumber(year: number, sequence: number): string {
@@ -64,6 +64,14 @@ export function parsePayment(body: unknown, now: Date): Parsed<NewPayment> {
   const paidOn = readDate(input.paidOn ?? today, "The payment date");
   if (!paidOn.ok) return paidOn;
   if (paidOn.value > today) return { ok: false, reason: "The payment date is in the future" };
+  if (input.accountId !== undefined) {
+    const accountId = readText(input.accountId, "The account", 100);
+    if (!accountId.ok) return accountId;
+    return {
+      ok: true,
+      value: { amountCents: amount.value, method: method.value, paidOn: paidOn.value, accountId: accountId.value },
+    };
+  }
   return { ok: true, value: { amountCents: amount.value, method: method.value, paidOn: paidOn.value } };
 }
 

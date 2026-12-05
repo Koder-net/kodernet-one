@@ -178,3 +178,37 @@ test("reversePayment reverses once and refuses missing or already-reversed payme
     reason: "There is no such payment on this invoice",
   });
 });
+
+test("recording and reversing a payment with an account posts and offsets account_transactions", async () => {
+  const calls: { text: string; values?: unknown[] }[] = [];
+  const client: QueryClient = {
+    async query(text, values) {
+      calls.push({ text, values });
+      if (text.includes("FOR UPDATE")) return { rows: [{ id: "i1", number: "KN-2026-0001", voided_at: null }] };
+      if (text.includes("AS balance")) return { rows: [{ balance: "500.00" }] };
+      if (text.startsWith("INSERT INTO account_transactions")) return { rows: [{ id: "tx1" }] };
+      if (text.includes("UPDATE invoice_payments")) {
+        return { rows: [{ id: "p1", amount: "250.00", method: "cash", account_id: "acct1" }] };
+      }
+      return { rows: [] };
+    },
+  };
+
+  const paid = await addPayment(
+    client,
+    "i1",
+    { amountCents: BigInt(25000), method: "cash", paidOn: "2026-12-05", accountId: "acct1" },
+    "owner1",
+  );
+  assert.equal(paid.ok, true);
+  const credit = calls.find((c) => c.text.startsWith("INSERT INTO account_transactions"));
+  assert.equal(credit?.values?.[1], "acct1");
+  assert.equal(credit?.values?.[2], "250.00");
+
+  calls.length = 0;
+  const rev = await reversePayment(client, "i1", "p1", "bounced", "owner1", "2026-12-05");
+  assert.deepEqual(rev, { ok: true });
+  const debit = calls.find((c) => c.text.startsWith("INSERT INTO account_transactions"));
+  assert.equal(debit?.values?.[1], "acct1");
+  assert.equal(debit?.values?.[2], "-250.00");
+});

@@ -24,9 +24,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   `
   // The date as text: the driver would shift a DATE into the server's time zone.
   const payments = await sql`
-    SELECT id, amount, method, paid_on::text AS paid_on, created_at,
-           reversed_by, reversed_at, reversal_reason
-    FROM invoice_payments WHERE invoice_id = ${id} ORDER BY paid_on, created_at
+    SELECT p.id, p.amount, p.method, p.paid_on::text AS paid_on, p.created_at,
+           p.reversed_by, p.reversed_at, p.reversal_reason, p.account_id, a.name AS account_name
+    FROM invoice_payments p
+    LEFT JOIN accounts a ON a.id = p.account_id
+    WHERE p.invoice_id = ${id} ORDER BY p.paid_on, p.created_at
   `
   return ok({ invoice, lines, payments })
 }

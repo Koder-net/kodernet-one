@@ -18,6 +18,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const parsed = parsePayment(await req.json().catch(() => null), new Date())
   if (!parsed.ok) return fail(parsed.reason)
+  if (!parsed.value.accountId) return fail('Select an account to deposit this payment into')
 
   const client = await getPool().connect()
   try {
@@ -27,7 +28,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       actor.id,
       'invoice_payment_add',
       id,
-      { payment_id: result.id, amount: toDbNumeric(parsed.value.amountCents) },
+      {
+        payment_id: result.id,
+        amount: toDbNumeric(parsed.value.amountCents),
+        account_id: parsed.value.accountId,
+      },
       clientIp(req.headers)
     )
     return ok({ success: true, id: result.id }, { status: 201 })

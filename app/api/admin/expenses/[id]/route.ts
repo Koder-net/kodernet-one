@@ -4,6 +4,7 @@ import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { mayApprove, parseExpenseChange } from '@/lib/finance/expense.ts'
 import { changeExpense } from '@/lib/db/expenses.ts'
+import { colomboDate } from '@/lib/input.ts'
 import { toDbNumeric } from '@/lib/money.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
@@ -23,10 +24,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (change.action !== 'edit' && !mayApprove(actor)) {
     return fail('Only owners and admins approve or reverse expenses', 403)
   }
+  if (change.action === 'approve' && !change.accountId) {
+    return fail('Select an account to pay this expense from')
+  }
 
   const client = await getPool().connect()
   try {
-    const result = await changeExpense(client, id, change, actor.id)
+    const result = await changeExpense(client, id, change, actor.id, colomboDate(new Date()))
     if (!result.ok) return fail(result.reason, result.status)
     await logAdminAction(
       actor.id,
@@ -34,7 +38,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       id,
       change.action === 'edit'
         ? { amount: toDbNumeric(change.expense.amountCents), spent_on: change.expense.spentOn }
-        : null,
+        : change.action === 'approve'
+          ? { account_id: change.accountId }
+          : null,
       clientIp(req.headers)
     )
     return ok({ success: true })

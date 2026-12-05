@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Link from 'next/link'
 import { usePolling } from '@/components/hooks'
 import { CheckCircle2, FilePenLine, Plus, Receipt, RotateCcw, Tag } from 'lucide-react'
 import {
@@ -50,6 +51,14 @@ interface Expense {
   reversed_by: string | null
   reversed_at: string | null
   reversal_reason: string | null
+  account_id: string | null
+  account_name: string | null
+}
+
+interface AccountOption {
+  id: string
+  name: string
+  balance: string
 }
 
 const STATUS_STYLE: Record<Expense['status'], string> = {
@@ -70,6 +79,7 @@ export default function ExpensesPage() {
   const { data, loading, error, reload } = usePolling<{ expenses: Expense[]; categories: Category[] }>(
     '/api/admin/expenses',
   )
+  const accountsRes = usePolling<{ accounts: AccountOption[] }>('/api/admin/accounts')
 
   const [statusFilter, setStatusFilter] = useState<'all' | Expense['status']>('all')
   const [categoryFilter, setCategoryFilter] = useState('all')
@@ -87,6 +97,10 @@ export default function ExpensesPage() {
   const [spentOn, setSpentOn] = useState('')
   const [formError, setFormError] = useState('')
 
+  const [approving, setApproving] = useState<Expense | null>(null)
+  const [approveAccountId, setApproveAccountId] = useState('')
+  const [approveError, setApproveError] = useState('')
+
   const [reversing, setReversing] = useState<Expense | null>(null)
   const [reversalReason, setReversalReason] = useState('')
   const [reverseError, setReverseError] = useState('')
@@ -96,6 +110,7 @@ export default function ExpensesPage() {
 
   const expenses = useMemo(() => data?.expenses ?? [], [data])
   const categories = useMemo(() => data?.categories ?? [], [data])
+  const accounts = useMemo(() => accountsRes.data?.accounts ?? [], [accountsRes.data])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -195,17 +210,27 @@ export default function ExpensesPage() {
     }
   }
 
-  const approveExpense = async (expense: Expense) => {
+  const openApprove = (expense: Expense) => {
+    setApproving(expense)
+    setApproveAccountId(accounts[0]?.id ?? '')
+    setApproveError('')
+  }
+
+  const approveExpense = async () => {
+    if (!approving) return
     setBusy(true)
+    setApproveError('')
     try {
-      await adminFetch(`/api/admin/expenses/${expense.id}`, {
+      await adminFetch(`/api/admin/expenses/${approving.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ action: 'approve' }),
+        body: JSON.stringify({ action: 'approve', accountId: approveAccountId }),
       })
-      say('Expense approved')
+      setApproving(null)
+      say('Expense approved and posted to account')
       reload()
+      accountsRes.reload()
     } catch (e) {
-      say(e instanceof Error ? e.message : 'Approval failed')
+      setApproveError(e instanceof Error ? e.message : 'Approval failed')
     } finally {
       setBusy(false)
     }
@@ -224,6 +249,7 @@ export default function ExpensesPage() {
       setReversalReason('')
       say('Expense reversed')
       reload()
+      accountsRes.reload()
     } catch (e) {
       setReverseError(e instanceof Error ? e.message : 'Reversal failed')
     } finally {
@@ -238,7 +264,7 @@ export default function ExpensesPage() {
     <Page>
       <PageHeader
         title="Expenses"
-        sub="Draft, approve and reverse spending. Accounts are updated separately."
+        sub="Draft, approve and reverse spending. Approving or reversing updates the selected account."
       >
         <Button
           variant="secondary"
@@ -346,7 +372,7 @@ export default function ExpensesPage() {
                       label: 'Approve',
                       tone: 'ok',
                       disabled: busy,
-                      onSelect: () => void approveExpense(expense),
+                      onSelect: () => openApprove(expense),
                     })
                   } else if (expense.status === 'approved') {
                     actions.push({
@@ -371,6 +397,9 @@ export default function ExpensesPage() {
                       </td>
                       <td className="px-5 py-3.5 max-w-[360px]">
                         <div className="font-medium text-foreground">{expense.description}</div>
+                        {expense.account_name && (
+                          <div className="mt-0.5 text-xs text-muted-foreground">Account: {expense.account_name}</div>
+                        )}
                         {expense.reversal_reason && (
                           <div className="mt-0.5 text-xs text-bad">Reversed: {expense.reversal_reason}</div>
                         )}
@@ -466,6 +495,55 @@ export default function ExpensesPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={approving !== null} onClose={() => setApproving(null)} title="Approve and post expense">
+        {approving && (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void approveExpense()
+            }}
+          >
+            <p className="text-sm text-muted-foreground">
+              Approving <b className="text-foreground">{approving.description}</b> ({fmtMoney(approving.amount)}) posts
+              a money-out transaction on the account you choose.
+            </p>
+            {accounts.length === 0 ? (
+              <p role="alert" className="rounded-2xl bg-warn/10 px-4 py-3 text-sm text-warn">
+                No accounts exist yet.{' '}
+                <Link href="/accounts" className="font-semibold underline">
+                  Create an account
+                </Link>{' '}
+                first to approve expenses.
+              </p>
+            ) : (
+              <Field label="Pay from account">
+                <Select value={approveAccountId} onChange={setApproveAccountId}>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({fmtMoney(a.balance)})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+            {approveError && (
+              <p role="alert" className="text-sm text-bad">
+                {approveError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setApproving(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy || !approveAccountId}>
+                {busy ? 'Approving…' : 'Approve & post'}
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <Modal open={reversing !== null} onClose={() => setReversing(null)} title="Reverse approved expense">

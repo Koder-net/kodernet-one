@@ -70,3 +70,63 @@ test("a missing expense is reported", async () => {
 
   assert.equal(!result.ok && result.status, 404);
 });
+
+test("approving with an account posts a negative transaction and reversing offsets it", async () => {
+  const calls: { text: string; values?: unknown[] }[] = [];
+  const client: QueryClient = {
+    async query(text, values) {
+      calls.push({ text, values });
+      if (text.includes("SET status = 'approved'")) {
+        return { rows: [{ id: "e1", description: "Courier", amount: "450.00", spent_on: "2026-12-04" }] };
+      }
+      if (text.startsWith("INSERT INTO account_transactions")) {
+        return { rows: [{ id: "tx1" }] };
+      }
+      if (text.includes("SET status = 'reversed'")) {
+        return { rows: [{ id: "e1", description: "Courier", amount: "450.00", account_id: "acct1" }] };
+      }
+      return { rows: [] };
+    },
+  };
+
+  const approved = await changeExpense(client, "e1", { action: "approve", accountId: "acct1" }, "owner1", "2026-12-05");
+  assert.deepEqual(approved, { ok: true });
+  const debit = calls.find((c) => c.text.startsWith("INSERT INTO account_transactions"));
+  assert.equal(debit?.values?.[1], "acct1");
+  assert.equal(debit?.values?.[2], "-450.00");
+  assert.equal(debit?.values?.[4], "2026-12-04");
+
+  calls.length = 0;
+  const reversed = await changeExpense(
+    client,
+    "e1",
+    { action: "reverse", reason: "Refunded" },
+    "owner1",
+    "2026-12-05",
+  );
+  assert.deepEqual(reversed, { ok: true });
+  const credit = calls.find((c) => c.text.startsWith("INSERT INTO account_transactions"));
+  assert.equal(credit?.values?.[1], "acct1");
+  assert.equal(credit?.values?.[2], "450.00");
+  assert.equal(credit?.values?.[4], "2026-12-05");
+});
+
+test("approving with a missing account rolls back and returns 404", async () => {
+  const calls: string[] = [];
+  const client: QueryClient = {
+    async query(text) {
+      calls.push(text);
+      if (text.includes("SET status = 'approved'")) {
+        return { rows: [{ id: "e1", description: "Courier", amount: "450.00", spent_on: "2026-12-04" }] };
+      }
+      if (text.startsWith("INSERT INTO account_transactions")) {
+        return { rows: [] };
+      }
+      return { rows: [] };
+    },
+  };
+
+  const result = await changeExpense(client, "e1", { action: "approve", accountId: "missing" }, "owner1");
+  assert.deepEqual(result, { ok: false, status: 404, reason: "There is no such account" });
+  assert.equal(calls.at(-1), "ROLLBACK");
+});

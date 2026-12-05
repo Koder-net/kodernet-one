@@ -49,3 +49,7 @@ CREATE TABLE IF NOT EXISTS account_transactions (
 
 CREATE INDEX IF NOT EXISTS account_transactions_account_idx
   ON account_transactions (account_id, occurred_on);
+
+-- Auto-posted account link for approved expenses (Q15, FN5).
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS account_id TEXT REFERENCES accounts (id);
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS transaction_id TEXT REFERENCES account_transactions (id);

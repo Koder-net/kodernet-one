@@ -163,11 +163,11 @@ Status meanings:
 | ID | Decision | Status | Source |
 |---|---|---|---|
 | D1 | Pro Online carries a Rs. 12,500 yearly fee. Offline software does not. | decided | Owner, 2026-12-05 |
-| D2 | Does Pro Max also carry the yearly fee? Does Pro Online's Rs. 92,500 already cover its first year? | open | Plan §10 #1 |
-| D3 | Does the one-week warn-then-lock rule apply to every unpaid charge, or only to instalments? | open | Plan §10 #2 |
+| D2 | Pro Max also carries the Rs. 12,500 yearly fee. Pro Online's Rs. 92,500 already covers its first year. | decided | Owner, chat 2026-12-05 |
+| D3 | The one-week warn-then-lock rule applies to every unpaid charge. | decided | Owner, chat 2026-12-05 |
 | D4 | One-time payment is preferred. A "1 year" plan is paid in 12 monthly instalments within the year. It is not a subscription. | decided | Owner, 2026-12-05 |
 | D5 | An unpaid charge gets one week after its due date to be paid. Warnings show during that week. The device locks at the end of it. | decided | Owner, 2026-12-05 |
-| D6 | Is the yearly fee due on a fixed date from activation, or on a set day each year? | open | Plan §10 #3 |
+| D6 | The yearly fee is due on a fixed date from activation. | decided | Owner, chat 2026-12-05 |
 | D7 | Do the 6-month and 1-year plan types still exist? | open | Plan §10 #4 |
 | D8 | Selling prices are edited in the Google Sheet, and Kodernet One imports them. | decided | Owner, chat 2026-12-05 (answer to plan §10 #5, option A) |
 | D9 | Selling prices are typed by hand. `applyMarkup` exists but is not applied automatically. | proposed | Plan §10 #6 |
@@ -424,7 +424,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 |---|---|---|---|---|
 | L1 | Contract tests for the six POS endpoints, using golden request and response fixtures captured from pos-license-server. | F6, F19 | — | The same inputs give the same status codes and field names. Fixtures live in `tests/contract/`. |
 | L2 | Licence keys stored as hashes. New keys use a new prefix. Existing `BAKE-` keys still validate. | F6, F19 | D24 | The plain key is shown once. Only the hash is stored. Old and new keys both validate. Tests cover both. |
-| L3 | Payment schedule (pure): warning start, lock time, and state at a given time. | — | D3 | `lib/licensing/schedule.ts`. Tests cover: before due, warning week, locked, paid during the warning week, and paid after lock. |
+| L3 | Payment schedule (pure): warning start, lock time, and state at a given time. | — | — | `lib/licensing/schedule.ts`. Tests cover: before due, warning week, locked, paid during the warning week, and paid after lock. |
 | L4 | Signed licence token (Ed25519 via `node:crypto`), with shared test vectors for the later Dart port. | L3 | D29 | Signing and verifying both work. A tampered token fails. Vectors live in `tests/vectors/`. |
 | L5 | Activation and token refresh in Kodernet One. The old endpoints keep their fields. | L2, L4 | D14, D15 | New fields are additive. L1 still passes. |
 | L6 | Fleet admin pages work on the Kodernet One schema. | F6, F19 | — | Each admin page renders against the migrated schema. Checklist result in Section 12. |
@@ -454,7 +454,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | ID | Task | Needs | Blocked by | Done when |
 |---|---|---|---|---|
 | S1 | Invoices, payments, and invoice numbers. | F6 | — | Numbers are unique and gap-free per year. The sequence lives in the database, not in app memory. Tests cover formatting. |
-| S2 | Licence charges and instalment plans. | L3, S1 | D2, D6 | A 12-month plan creates 12 charges with due dates. A payment sets `paid_at`. |
+| S2 | Licence charges and instalment plans. | L3, S1 | — | A 12-month plan creates 12 charges with due dates. A payment sets `paid_at`. |
 | S3 | Reminders before the due date and during the warning week. | S2, QT5 | D13 | One reminder per charge per stage. No duplicates on retry. |
 | S4 | Invoices admin page, and a logged way to void an invoice or reverse a payment. | S1 | D12 for any tax on the page | Owner to write. |
 
@@ -523,9 +523,7 @@ Agents add a row when they are blocked. The owner writes the answer in the Answe
 
 Open:
 
-| ID | Question | Answer |
-|---|---|---|
-| Q15 | FN5: Should approving an expense or recording an invoice payment automatically post a transaction to a selected account, or keep them manual/separate? Currently accounts move only through manual transactions (FN2). | |
+(none)
 
 Answered:
 
@@ -541,6 +539,7 @@ Answered:
 | Q12 | What may each staff role (D22) do? Built so far: only owners and admins manage accounts, and only an owner touches an owner account. Every signed-in role can use the rest, including deleting licences, sending device commands and running setup. Since FN1, only owners, admins and `ADMIN_SECRET` approve or reverse an expense. | Owner, chat 2026-12-05: implement staff permissions later; currently no staff (just owner and friend). |
 | Q13 | Invoice numbers (D25): S1 issues `KN-2026-0001`. Is `KN` the prefix you want? Answer before the first real invoice: issued numbers do not change. | Owner, chat 2026-12-05: keep `KN-2026-0001` format (prefix `KN`). |
 | Q14 | Approve `motion` and `lucide-react` as runtime dependencies for the admin UI redesign (F24)? | Owner, chat 2026-12-05: yes, install `motion` and `lucide-react`. |
+| Q15 | FN5: Should approving an expense or recording an invoice payment automatically post a transaction to a selected account, or keep them manual/separate? Currently accounts move only through manual transactions (FN2). | Owner, chat 2026-12-05: yes — approving an expense or recording an invoice payment automatically posts a transaction to a selected account. |
 
 ## 11. Work ledger
 
@@ -579,7 +578,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | F24 | done | claude-code-2026-12-05-b | 2026-12-05 13:40 | `app/globals.css`, `app/layout.tsx`, `app/login/page.tsx`, every page in `app/(admin)/`, `components/{Shell,Chart,theme}.tsx`/`.ts`, `components/ui.tsx` moved to `components/ui/index.tsx`, `lib/format.ts` (badge colours only), `public/brand/` (new), `package.json`, `package-lock.json`, `AGENTS.md` | `npm audit`: 0 vulnerabilities before and after install. `npm run check`: exit 0 (146 tests, lint clean, tsc). `npm run build`: exit 0. Built app on a spare port with a throwaway test `ADMIN_SECRET`, reading the development database: dashboard (dark), catalog (light, 16 items), licences and the More sheet at 375px wide; no console errors. Other pages and every modal were not opened in the browser. | Q14: installed `motion` 15.0.1 and `lucide-react` 1.88.0. Design taken from the owner's Fernly dashboard, rebuilt on the app's own components; the demo file itself was not copied. `public/brand/` holds trimmed and recoloured copies of the owner's `logo_*.png` files, which are untouched. The deleted `public/*.svg` files were already deleted before this task. Also fixed: no phone navigation, dark only, Arial body font, `alert`/`prompt` dialogs, modals without Escape or focus handling, placeholder-only labels, rows of action buttons, revenue overflowing stat cards, low-contrast tabs. No API, POS endpoint or money logic changed. Marked `done` at the owner's request. |
 | F23 | done | antigravity-2026-12-05-a | 2026-12-05 13:21 | `lib/format.ts`, `app/(admin)/page.tsx`, `app/(admin)/installations/[machineId]/page.tsx`, `tests/format.test.ts`, `AGENTS.md` | `npm run check` (147 tests, 0 lint errors, 0 lint warnings, tsc exit 0) and `npm run build`: exit 0. | Updated `fmtDate` and `fmtDateTime` to `timeZone: 'Asia/Colombo'`, delegated `fmtColombo` to `fmtDateTime`, added `fmtShortDay` for chart day labels, and added Colombo-boundary unit tests. Also marked `F24` `done` and recorded `Q12`/`Q13` (`Answered`, keeping `KN-2026-0001`). Marked `done` at the owner's request. |
 | HW5 | done | antigravity-2026-12-05-a | 2026-12-05 13:27 | `app/(admin)/suppliers/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `AGENTS.md` | `npm run check` (147 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build`: exit 0 (`/suppliers` prerendered). | Added `/suppliers` admin page (directory, hardware item selector, dated supplier price history, add supplier & record price modals) on HW1 APIs, wired into `Shell.tsx` and `proxy.ts`. Marked `done` under owner's standing permission. |
-| FN5 | ready | antigravity-2026-12-05-a | 2026-12-05 13:29 | `app/(admin)/expenses/page.tsx`, `app/(admin)/accounts/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `AGENTS.md` | `npm run check` (147 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build`: exit 0 (`/expenses` and `/accounts` prerendered). | Built `/expenses` (categories, drafts, edit, approve, reverse) and `/accounts` (balances, append-only deposits/withdrawals) on FN1/FN2 APIs; accounts remain manual until Q15 is decided. Committed on `main`. |
+| FN5 | done | antigravity-2026-12-05-a | 2026-12-05 13:50 | `db/{finance,sales}.sql`, `lib/db/{migrations,expenses,invoices}.ts`, `lib/{finance/expense,sales/invoice}.ts`, `app/api/admin/{expenses,invoices}/`, `app/(admin)/{expenses,accounts,invoices}/page.tsx`, `tests/{expense,invoice}.test.ts`, `AGENTS.md` | `npm run check` (153 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build` (47 routes): exit 0. `POST /api/setup` on `kodernetone`: run 1 applied 4 (`finance-07`–`08`, `sales-14`–`15`), run 2 applied `[]`. Rolled-back DB tx test (`approve→pay→reverse→reverse`, balance `+3500.00→0.00`) passed. | Wired Q15 auto-posting: approving an expense or recording an invoice payment posts a transaction to the chosen account atomically, and reversing either posts an offsetting append-only transaction. Marked `done` under owner's standing permission. |
 | S4 | ready | antigravity-2026-12-05-a | 2026-12-05 13:33 | `db/sales.sql`, `lib/db/{migrations,invoices}.ts`, `lib/sales/invoice.ts`, `app/api/admin/invoices/`, `app/(admin)/invoices/page.tsx`, `components/Shell.tsx`, `proxy.ts`, `tests/invoice.test.ts`, `AGENTS.md` | `npm run check` (150 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build` (47 routes): exit 0. `POST /api/setup` on `kodernetone`: run 1 applied 6 (`sales-08`..`sales-13`), run 2 applied `[]`. Rolled-back DB tx test (`issueInvoice`→`addPayment`→`reversePayment`→`voidInvoice`) passed; `/invoices` & APIs returned 401/307 unauth and 200 auth. | Built `/invoices` (no tax, D12 open) and logged void/payment-reversal endpoints (`POST /api/admin/invoices/[id]/void` and `.../payments/[paymentId]/reverse`). Active payments must be reversed before voiding; voided invoices keep their gap-free number. Committed on `main`. |
 
 ### 11.2 Archive
@@ -639,6 +638,7 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - A client page that reads the pathname still needs a `Suspense` boundary under `cacheComponents`; the shell keeps it in `ActiveFrame` (F24).
 - `fmtDate`, `fmtDateTime`, `fmtShortDay`, and `fmtColombo` in `lib/format.ts` all format in `Asia/Colombo` and return `—` on invalid/empty dates; `fmtColombo` delegates to `fmtDateTime` (F23).
 - Voiding an invoice preserves its gap-free `KN` number and requires all active payments to be reversed first; reversed payments remain in `invoice_payments` with `reversed_at IS NOT NULL` and are excluded from `paid` and `balance` sums (S4).
+- Approving an expense or recording an invoice payment posts an append-only `account_transactions` entry to the chosen account inside the same transaction, and reversing either posts an offsetting entry using Sri Lanka's current date (Q15, FN5).
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

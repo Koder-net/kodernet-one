@@ -4,6 +4,7 @@ import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { mayVoidOrReverse, parseReason } from '@/lib/sales/invoice.ts'
 import { reversePayment } from '@/lib/db/invoices.ts'
+import { colomboDate } from '@/lib/input.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
 export async function OPTIONS() {
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const client = await getPool().connect()
   try {
-    const result = await reversePayment(client, id, paymentId, parsed.value, actor.id)
+    const result = await reversePayment(client, id, paymentId, parsed.value, actor.id, colomboDate(new Date()))
     if (!result.ok) return fail(result.reason, result.status)
     await logAdminAction(
       actor.id,

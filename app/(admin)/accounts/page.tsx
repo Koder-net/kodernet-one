@@ -270,8 +270,8 @@ export default function AccountsPage() {
         />
         <StatCard
           label="Expense & payment link"
-          value="Manual"
-          sub="Separate until Q15 is decided"
+          value="Auto-linked"
+          sub="Expense approvals & invoice payments post here"
           icon={ArrowDownLeft}
         />
       </div>

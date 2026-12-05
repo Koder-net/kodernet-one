@@ -72,3 +72,7 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS void_reason TEXT;
 ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS reversed_by TEXT;
 ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS reversed_at TIMESTAMPTZ;
 ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS reversal_reason TEXT;
+
+-- Auto-posted account link for recorded invoice payments (Q15, FN5).
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS account_id TEXT REFERENCES accounts (id);
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS transaction_id TEXT REFERENCES account_transactions (id);

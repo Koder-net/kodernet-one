@@ -18,9 +18,11 @@ export async function GET(req: NextRequest) {
   // The date as text: the driver would shift a DATE into the server's time zone.
   const expenses = await sql`
     SELECT e.id, e.category_id, c.name AS category, e.description, e.amount, e.spent_on::text AS spent_on,
-           e.status, e.created_by, e.approved_by, e.approved_at, e.reversed_by, e.reversed_at, e.reversal_reason
+           e.status, e.created_by, e.approved_by, e.approved_at, e.reversed_by, e.reversed_at, e.reversal_reason,
+           e.account_id, a.name AS account_name
     FROM expenses e
     JOIN expense_categories c ON c.id = e.category_id
+    LEFT JOIN accounts a ON a.id = e.account_id
     ORDER BY e.spent_on DESC, e.created_at DESC
     LIMIT 200
   `

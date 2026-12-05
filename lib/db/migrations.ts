@@ -574,4 +574,28 @@ CREATE INDEX IF NOT EXISTS account_transactions_account_idx
   ON account_transactions (account_id, occurred_on)
 `,
   },
+  {
+    id: "finance-07-expenses-account-id",
+    sql: `
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS account_id TEXT REFERENCES accounts (id)
+`,
+  },
+  {
+    id: "finance-08-expenses-transaction-id",
+    sql: `
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS transaction_id TEXT REFERENCES account_transactions (id)
+`,
+  },
+  {
+    id: "sales-14-invoice-payments-account-id",
+    sql: `
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS account_id TEXT REFERENCES accounts (id)
+`,
+  },
+  {
+    id: "sales-15-invoice-payments-transaction-id",
+    sql: `
+ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS transaction_id TEXT REFERENCES account_transactions (id)
+`,
+  },
 ];
