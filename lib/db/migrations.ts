@@ -624,6 +624,83 @@ CREATE INDEX IF NOT EXISTS license_charges_license_idx
 `,
   },
   {
+    id: "sales-18-quotations-status",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft'
+`,
+  },
+  {
+    id: "sales-19-quotations-customer-phone",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS customer_phone TEXT
+`,
+  },
+  {
+    id: "sales-20-quotations-customer-email",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS customer_email TEXT
+`,
+  },
+  {
+    id: "sales-21-quotations-valid-until",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS valid_until DATE
+`,
+  },
+  {
+    id: "sales-22-quotations-discount-kind",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS discount_kind TEXT NOT NULL DEFAULT 'none'
+`,
+  },
+  {
+    id: "sales-23-quotations-discount-value",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS discount_value TEXT
+`,
+  },
+  {
+    id: "sales-24-quotations-tax-rate",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS tax_rate TEXT NOT NULL DEFAULT '0'
+`,
+  },
+  {
+    id: "sales-25-quotations-notes",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS notes TEXT
+`,
+  },
+  {
+    id: "sales-26-quotations-updated-at",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+`,
+  },
+  {
+    id: "sales-27-quotation-lines-discount-kind",
+    sql: `
+ALTER TABLE quotation_lines ADD COLUMN IF NOT EXISTS discount_kind TEXT NOT NULL DEFAULT 'none'
+`,
+  },
+  {
+    id: "sales-28-quotation-lines-discount-value",
+    sql: `
+ALTER TABLE quotation_lines ADD COLUMN IF NOT EXISTS discount_value TEXT
+`,
+  },
+  {
+    id: "sales-29-quotations-issue-status-backfill",
+    sql: `
+DO $$ BEGIN IF EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema = current_schema() AND table_name = 'quotations' AND column_name = 'status'
+) THEN
+  UPDATE quotations SET status = 'issued' WHERE issued_at IS NOT NULL AND status = 'draft';
+END IF; END $$
+`,
+  },
+  {
     id: "fleet-24-licenses-key-hash",
     sql: `
 ALTER TABLE licenses ADD COLUMN IF NOT EXISTS key_hash TEXT

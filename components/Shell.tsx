@@ -7,6 +7,7 @@ import { ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import {
   BookOpen,
+  ClipboardList,
   Ellipsis,
   FileText,
   KeyRound,
@@ -51,6 +52,7 @@ const NAV_GROUPS: { id: string; label: string; items: NavItem[] }[] = [
     items: [
       { href: '/catalog', label: 'Catalog', icon: BookOpen },
       { href: '/suppliers', label: 'Suppliers', icon: Truck },
+      { href: '/quotations', label: 'Quotations', icon: ClipboardList },
       { href: '/invoices', label: 'Invoices', icon: FileText },
       { href: '/expenses', label: 'Expenses', icon: Receipt },
       { href: '/accounts', label: 'Accounts', icon: Landmark },

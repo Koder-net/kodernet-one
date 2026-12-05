@@ -94,3 +94,23 @@ CREATE TABLE IF NOT EXISTS license_charges (
 
 CREATE INDEX IF NOT EXISTS license_charges_license_idx
   ON license_charges (license_id, due_at);
+
+-- Quotation workflow fields, discounts, tax rate, and contacts (QT3; D12, D13).
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft';
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS customer_phone TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS customer_email TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS valid_until DATE;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS discount_kind TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS discount_value TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS tax_rate TEXT NOT NULL DEFAULT '0';
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE quotation_lines ADD COLUMN IF NOT EXISTS discount_kind TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE quotation_lines ADD COLUMN IF NOT EXISTS discount_value TEXT;
+
+DO $$ BEGIN IF EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema = current_schema() AND table_name = 'quotations' AND column_name = 'status'
+) THEN
+  UPDATE quotations SET status = 'issued' WHERE issued_at IS NOT NULL AND status = 'draft';
+END IF; END $$;

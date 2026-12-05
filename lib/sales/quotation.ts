@@ -1,12 +1,58 @@
-// Quotation parsing (QT2) and exact calculation (QT1; D12). Pure module: no framework or DB imports.
-import { asRecord, readQuantity, readText, type Parsed } from "../input.ts";
-import { parseRupees, percentOf, type Cents } from "../money.ts";
+// Quotation parsing (QT2, QT3) and exact calculation (QT1; D12, D13). Pure module: no framework or DB imports.
+import { asRecord, readDate, readQuantity, readText, type Parsed } from "../input.ts";
+import { fromDbNumeric, parseRupees, percentOf, toDbNumeric, type Cents } from "../money.ts";
 
 export type QuoteDiscount =
   | { kind: "percent"; percent: string }
   | { kind: "fixed"; cents: Cents };
 
+export type QuotationStatus = "draft" | "issued" | "accepted" | "declined" | "expired";
+
+export const QUOTATION_STATUSES: readonly QuotationStatus[] = [
+  "draft",
+  "issued",
+  "accepted",
+  "declined",
+  "expired",
+];
+
+const STATUS_TRANSITIONS: Record<QuotationStatus, readonly QuotationStatus[]> = {
+  draft: ["issued"],
+  issued: ["accepted", "declined", "expired"],
+  accepted: [],
+  declined: [],
+  expired: [],
+};
+
+export function isQuotationStatus(value: unknown): value is QuotationStatus {
+  return typeof value === "string" && (QUOTATION_STATUSES as readonly string[]).includes(value);
+}
+
+export function canTransitionQuotationStatus(from: QuotationStatus, to: QuotationStatus): boolean {
+  return STATUS_TRANSITIONS[from].includes(to);
+}
+
 export type NewQuotation = { customerName: string; lines: { itemId: string; quantity: number }[] };
+
+export type QuotationDraftLine = {
+  itemId: string;
+  quantity: number;
+  discount?: QuoteDiscount;
+};
+
+export type QuotationDraftInput = {
+  customerName: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  validUntil?: string;
+  quoteDiscount?: QuoteDiscount;
+  taxRate: string;
+  notes?: string;
+  lines: QuotationDraftLine[];
+  issueNow: boolean;
+};
+
+export type QuoteDiscountInput = { kind: "none" } | { kind: "percent"; percent: string } | { kind: "fixed"; amount: string };
 
 export type QuoteLineInput = {
   unitPriceCents: Cents;
@@ -158,4 +204,130 @@ export function parseNewQuotation(body: unknown): Parsed<NewQuotation> {
     lines.push({ itemId: itemId.value, quantity: quantity.value });
   }
   return { ok: true, value: { customerName: customerName.value, lines } };
+}
+
+/** Converts a QuoteDiscount into database columns (`discount_kind`, `discount_value`). */
+export function discountToColumns(discount: QuoteDiscount | undefined): {
+  kind: "none" | "percent" | "fixed";
+  value: string | null;
+} {
+  if (!discount) return { kind: "none", value: null };
+  if (discount.kind === "percent") return { kind: "percent", value: discount.percent };
+  return { kind: "fixed", value: toDbNumeric(discount.cents) };
+}
+
+/** Rebuilds a QuoteDiscount from database columns. */
+export function discountFromColumns(kind: string, value: string | null): Parsed<QuoteDiscount | undefined> {
+  if (kind === "none" || !kind) return { ok: true, value: undefined };
+  if (kind === "percent") {
+    const pct = parsePercentText(value, "Stored discount percentage");
+    if (!pct.ok) return pct;
+    return { ok: true, value: { kind: "percent", percent: pct.value } };
+  }
+  if (kind === "fixed") {
+    if (typeof value !== "string") return { ok: false, reason: "Stored fixed discount amount is missing" };
+    return { ok: true, value: { kind: "fixed", cents: fromDbNumeric(value) } };
+  }
+  return { ok: false, reason: `Unsupported stored discount kind "${kind}"` };
+}
+
+/** Formats a QuoteDiscount back into form/API input shape for UI display. */
+export function discountToInput(discount: QuoteDiscount | undefined): QuoteDiscountInput {
+  if (!discount) return { kind: "none" };
+  if (discount.kind === "percent") return { kind: "percent", percent: discount.percent };
+  return { kind: "fixed", amount: toDbNumeric(discount.cents) };
+}
+
+function readOptionalPhone(raw: unknown): Parsed<string | undefined> {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (typeof raw !== "string") return { ok: false, reason: "Customer phone must be text" };
+  const trimmed = raw.trim();
+  if (trimmed === "") return { ok: true, value: undefined };
+  if (!/^[+0-9 ()-]{6,30}$/.test(trimmed)) {
+    return { ok: false, reason: "Customer phone must be 6 to 30 characters of digits, spaces, +, -, or parentheses" };
+  }
+  return { ok: true, value: trimmed };
+}
+
+function readOptionalEmail(raw: unknown): Parsed<string | undefined> {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (typeof raw !== "string") return { ok: false, reason: "Customer email must be text" };
+  const trimmed = raw.trim();
+  if (trimmed === "") return { ok: true, value: undefined };
+  if (trimmed.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return { ok: false, reason: "Customer email must be a valid email address" };
+  }
+  return { ok: true, value: trimmed };
+}
+
+function readOptionalText(raw: unknown, label: string, max: number): Parsed<string | undefined> {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (typeof raw !== "string") return { ok: false, reason: `${label} must be text` };
+  const trimmed = raw.trim();
+  if (trimmed === "") return { ok: true, value: undefined };
+  if (trimmed.length > max) return { ok: false, reason: `${label} must be at most ${max} characters` };
+  return { ok: true, value: trimmed };
+}
+
+/** Parses create/edit payload for QT3 quotations. Defaults taxRate to "0" (D12). */
+export function parseQuotationDraft(body: unknown): Parsed<QuotationDraftInput> {
+  const input = asRecord(body);
+  const customerName = readText(input.customerName, "The customer name", 200);
+  if (!customerName.ok) return customerName;
+
+  const customerPhone = readOptionalPhone(input.customerPhone);
+  if (!customerPhone.ok) return customerPhone;
+
+  const customerEmail = readOptionalEmail(input.customerEmail);
+  if (!customerEmail.ok) return customerEmail;
+
+  let validUntil: string | undefined;
+  if (input.validUntil !== undefined && input.validUntil !== null && input.validUntil !== "") {
+    const parsedDate = readDate(input.validUntil, "Valid until");
+    if (!parsedDate.ok) return parsedDate;
+    validUntil = parsedDate.value;
+  }
+
+  const quoteDiscount = parseQuoteDiscount(input.discount ?? input.quoteDiscount, "Quotation discount");
+  if (!quoteDiscount.ok) return quoteDiscount;
+
+  const rawTax = input.taxRate === undefined || input.taxRate === null || input.taxRate === "" ? "0" : input.taxRate;
+  const taxRate = parsePercentText(rawTax, "Tax rate");
+  if (!taxRate.ok) return taxRate;
+
+  const notes = readOptionalText(input.notes, "Notes", 2000);
+  if (!notes.ok) return notes;
+
+  if (!Array.isArray(input.lines) || input.lines.length === 0 || input.lines.length > 100) {
+    return { ok: false, reason: "A quotation needs 1 to 100 lines" };
+  }
+
+  const lines: QuotationDraftLine[] = [];
+  for (const [index, raw] of input.lines.entries()) {
+    const line = asRecord(raw);
+    const itemId = readText(line.itemId, `The item on line ${index + 1}`, 100);
+    if (!itemId.ok) return itemId;
+    const quantity = readQuantity(line.quantity, `The quantity on line ${index + 1}`);
+    if (!quantity.ok) return quantity;
+    const discount = parseQuoteDiscount(line.discount, `Line ${index + 1} discount`);
+    if (!discount.ok) return discount;
+    lines.push({ itemId: itemId.value, quantity: quantity.value, discount: discount.value });
+  }
+
+  const issueNow = input.issueNow === true;
+
+  return {
+    ok: true,
+    value: {
+      customerName: customerName.value,
+      customerPhone: customerPhone.value,
+      customerEmail: customerEmail.value,
+      validUntil,
+      quoteDiscount: quoteDiscount.value,
+      taxRate: taxRate.value,
+      notes: notes.value,
+      lines,
+      issueNow,
+    },
+  };
 }

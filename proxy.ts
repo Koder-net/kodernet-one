@@ -39,6 +39,7 @@ export const config = {
     '/commands/:path*',
     '/catalog/:path*',
     '/suppliers/:path*',
+    '/quotations/:path*',
     '/invoices/:path*',
     '/expenses/:path*',
     '/accounts/:path*',

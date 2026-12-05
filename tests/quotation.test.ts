@@ -3,11 +3,21 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   calculateQuote,
+  canTransitionQuotationStatus,
+  discountFromColumns,
+  discountToColumns,
   parseNewQuotation,
   parsePercentText,
+  parseQuotationDraft,
   parseQuoteDiscount,
 } from "../lib/sales/quotation.ts";
-import { issueQuotation, quotationLines } from "../lib/db/quotations.ts";
+import {
+  buildQuotationDetail,
+  changeQuotationStatus,
+  issueQuotation,
+  quotationLines,
+  updateDraftQuotation,
+} from "../lib/db/quotations.ts";
 import type { QueryClient } from "../lib/db/transaction.ts";
 
 const BODY = { customerName: " Sample Shop ", lines: [{ itemId: "i1", quantity: 2 }] };
@@ -132,4 +142,119 @@ test("calculateQuote and discount/tax parsers refuse invalid inputs", () => {
 
   const badTax = calculateQuote([{ unitPriceCents: BigInt(1000), quantity: 1 }], { taxRate: "150" });
   assert.equal(badTax.ok, false);
+});
+
+test("parseQuotationDraft defaults taxRate to 0 and parses contacts and discounts (QT3)", () => {
+  const parsed = parseQuotationDraft({
+    customerName: " City Mart ",
+    customerPhone: "+94 77 555 1234",
+    customerEmail: "owner@citymart.lk",
+    validUntil: "2026-12-31",
+    discount: { kind: "percent", percent: "5" },
+    notes: "Includes training",
+    issueNow: true,
+    lines: [{ itemId: "item-1", quantity: 2, discount: { kind: "fixed", amount: "500.00" } }],
+  });
+
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.value.taxRate, "0");
+  assert.equal(parsed.value.issueNow, true);
+  assert.equal(parsed.value.customerPhone, "+94 77 555 1234");
+  assert.equal(parsed.value.customerEmail, "owner@citymart.lk");
+  assert.deepEqual(parsed.value.quoteDiscount, { kind: "percent", percent: "5" });
+  assert.deepEqual(parsed.value.lines[0].discount, { kind: "fixed", cents: BigInt(50000) });
+
+  assert.equal(
+    parseQuotationDraft({ customerName: "Test", customerEmail: "not-an-email", lines: [{ itemId: "i1", quantity: 1 }] }).ok,
+    false,
+  );
+  assert.equal(
+    parseQuotationDraft({ customerName: "Test", customerPhone: "abc", lines: [{ itemId: "i1", quantity: 1 }] }).ok,
+    false,
+  );
+});
+
+test("discount columns round-trip and quotation status transitions enforce lifecycle (QT3)", () => {
+  const fixedCols = discountToColumns({ kind: "fixed", cents: BigInt(12550) });
+  assert.deepEqual(fixedCols, { kind: "fixed", value: "125.50" });
+  assert.deepEqual(discountFromColumns(fixedCols.kind, fixedCols.value), {
+    ok: true,
+    value: { kind: "fixed", cents: BigInt(12550) },
+  });
+
+  assert.equal(canTransitionQuotationStatus("draft", "issued"), true);
+  assert.equal(canTransitionQuotationStatus("draft", "accepted"), false);
+  assert.equal(canTransitionQuotationStatus("issued", "accepted"), true);
+  assert.equal(canTransitionQuotationStatus("issued", "declined"), true);
+  assert.equal(canTransitionQuotationStatus("issued", "expired"), true);
+  assert.equal(canTransitionQuotationStatus("accepted", "declined"), false);
+  assert.equal(canTransitionQuotationStatus("expired", "issued"), false);
+});
+
+test("updateDraftQuotation and changeQuotationStatus lock non-draft quotes and reject bad transitions", async () => {
+  const draftPayload = parseQuotationDraft({
+    customerName: "Locked Shop",
+    lines: [{ itemId: "i1", quantity: 1 }],
+  });
+  assert.equal(draftPayload.ok, true);
+  if (!draftPayload.ok) return;
+
+  const queries: string[] = [];
+  const issuedClient: QueryClient = {
+    async query(text) {
+      queries.push(text);
+      if (text.includes("SELECT status FROM quotations")) {
+        return { rows: [{ status: "issued" }] };
+      }
+      return { rows: [] };
+    },
+  };
+
+  const editRes = await updateDraftQuotation(issuedClient, "q-1", draftPayload.value);
+  assert.equal(editRes.ok, false);
+  if (!editRes.ok) assert.equal(editRes.status, 409);
+  assert.equal(queries[queries.length - 1], "ROLLBACK");
+
+  const transitionRes = await changeQuotationStatus(issuedClient, "q-1", "draft");
+  assert.equal(transitionRes.ok, false);
+  if (!transitionRes.ok) assert.equal(transitionRes.status, 409);
+});
+
+test("buildQuotationDetail matches QT1 calculateQuote totals without joining catalog", () => {
+  const detail = buildQuotationDetail(
+    {
+      id: "q-1",
+      status: "issued",
+      customer_name: "Snapshot Shop",
+      customer_phone: "+94771112222",
+      customer_email: null,
+      valid_until: "2026-12-31",
+      discount_kind: "percent",
+      discount_value: "5",
+      tax_rate: "0",
+      notes: null,
+      created_by: "owner-1",
+      issued_at: "2026-12-05T10:00:00Z",
+      created_at: "2026-12-05T10:00:00Z",
+      updated_at: "2026-12-05T10:00:00Z",
+    },
+    [
+      {
+        quotation_id: "q-1",
+        line_no: 1,
+        item_id: "i1",
+        item_name: "Kodernet POS Pro Online",
+        unit_price: "92500.00",
+        quantity: 1,
+        discount_kind: "fixed",
+        discount_value: "2500.00",
+      },
+    ],
+  );
+  // 92,500 - 2,500 = 90,000 subtotal; 5% quote discount = 4,500; total = 85,500.00
+  assert.equal(detail.subtotal, "90000.00");
+  assert.equal(detail.quoteDiscount, "4500.00");
+  assert.equal(detail.taxAmount, "0.00");
+  assert.equal(detail.total, "85500.00");
 });
