@@ -2,6 +2,7 @@
 
 import { useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { safeNextPath } from '@/lib/redirect.ts'
 
 function LoginForm() {
   const router = useRouter()
@@ -21,7 +22,7 @@ function LoginForm() {
         body: JSON.stringify({ secret }),
       })
       if (res.ok) {
-        router.push(params.get('next') ?? '/')
+        router.push(safeNextPath(params.get('next')))
         router.refresh()
       } else {
         const data = await res.json().catch(() => ({}))
