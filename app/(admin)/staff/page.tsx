@@ -17,6 +17,13 @@ interface Staff {
 
 const EMPTY = { username: '', name: '', role: 'staff', password: '' }
 
+/** Shown once, to set up the person's authenticator app. */
+interface Enrolment {
+  username: string
+  totpSecret: string
+  otpauthUri: string
+}
+
 export default function StaffPage() {
   const { data, loading, error, reload } = usePolling<{ staff: Staff[] }>('/api/admin/staff')
   const [form, setForm] = useState(EMPTY)
@@ -24,6 +31,9 @@ export default function StaffPage() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [formError, setFormError] = useState('')
+  const [enrolment, setEnrolment] = useState<Enrolment | null>(null)
+  const [resetting, setResetting] = useState<Staff | null>(null)
+  const [newPassword, setNewPassword] = useState('')
 
   const set = (field: keyof typeof EMPTY) => (value: string) => setForm((f) => ({ ...f, [field]: value }))
 
@@ -31,13 +41,33 @@ export default function StaffPage() {
     setBusy(true)
     setFormError('')
     try {
-      await adminFetch('/api/admin/staff', { method: 'POST', body: JSON.stringify(form) })
+      const created = await adminFetch<Enrolment>('/api/admin/staff', { method: 'POST', body: JSON.stringify(form) })
+      setEnrolment({ ...created, username: form.username.trim().toLowerCase() })
       setOpen(false)
       setForm(EMPTY)
       setMsg('Account created')
       reload()
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'Could not create the account')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const resetSignIn = async () => {
+    if (!resetting) return
+    setBusy(true)
+    setFormError('')
+    try {
+      const answer = await adminFetch<Enrolment>(`/api/admin/staff/${resetting.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ newPassword }),
+      })
+      setEnrolment({ ...answer, username: resetting.username })
+      setResetting(null)
+      setNewPassword('')
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : 'Could not reset the sign in')
     } finally {
       setBusy(false)
     }
@@ -108,6 +138,9 @@ export default function StaffPage() {
                   </td>
                   <td className="px-5 py-3 text-xs text-gray-500">{fmtColombo(person.created_at)}</td>
                   <td className="px-5 py-3 text-right">
+                    <Button variant="ghost" onClick={() => { setResetting(person); setNewPassword(''); setFormError('') }}>
+                      Reset sign in
+                    </Button>
                     <Button variant="ghost" disabled={busy} onClick={() => setDisabled(person, !person.disabled_at)}>
                       {person.disabled_at ? 'Enable' : 'Disable'}
                     </Button>
@@ -140,6 +173,37 @@ export default function StaffPage() {
             {busy ? 'Creating…' : 'Create account'}
           </Button>
         </div>
+      </Modal>
+
+      <Modal open={resetting !== null} onClose={() => setResetting(null)} title={`Reset sign in for ${resetting?.username}`}>
+        <div className="space-y-3">
+          <p className="text-sm text-gray-400">Sets a new password and a new code secret, and ends open sessions.</p>
+          <Input
+            type="password"
+            value={newPassword}
+            onChange={setNewPassword}
+            placeholder={`New password (at least ${MIN_PASSWORD} characters)`}
+            className="w-full"
+          />
+          {formError && <p className="text-sm text-red-400">{formError}</p>}
+          <Button onClick={resetSignIn} disabled={busy}>
+            {busy ? 'Resetting…' : 'Reset sign in'}
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal open={enrolment !== null} onClose={() => setEnrolment(null)} title="Set up the authenticator app">
+        {enrolment && (
+          <div className="space-y-3 text-sm">
+            <p className="text-gray-300">
+              Add this key to the authenticator app for <b>{enrolment.username}</b>: choose to enter a setup key,
+              time based. It is shown only now.
+            </p>
+            <p className="font-mono break-all select-all bg-gray-800 rounded-lg p-3">{enrolment.totpSecret}</p>
+            <p className="font-mono text-xs break-all select-all text-gray-500">{enrolment.otpauthUri}</p>
+            <Button onClick={() => setEnrolment(null)}>Done</Button>
+          </div>
+        )}
       </Modal>
     </div>
   )

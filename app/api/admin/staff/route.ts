@@ -4,6 +4,7 @@ import { sql } from '@/lib/db.ts'
 import { getActor } from '@/lib/auth.ts'
 import { logAdminAction } from '@/lib/audit.ts'
 import { hashPassword } from '@/lib/password.ts'
+import { newTotpSecret, otpauthUri } from '@/lib/totp.ts'
 import { mayManage, parseNewStaff } from '@/lib/staff.ts'
 import { ok, fail, unauthorized, preflight, clientIp } from '@/lib/http.ts'
 
@@ -35,9 +36,10 @@ export async function POST(req: NextRequest) {
   if (!mayManage(actor, role)) return fail('Your role cannot create this account', 403)
 
   const id = randomUUID()
+  const totpSecret = newTotpSecret()
   const rows = await sql`
-    INSERT INTO staff_users (id, username, name, role, password_hash)
-    VALUES (${id}, ${username}, ${name}, ${role}, ${await hashPassword(password)})
+    INSERT INTO staff_users (id, username, name, role, password_hash, totp_secret)
+    VALUES (${id}, ${username}, ${name}, ${role}, ${await hashPassword(password)}, ${totpSecret})
     ON CONFLICT (username) DO NOTHING
     RETURNING id
   `
@@ -45,5 +47,6 @@ export async function POST(req: NextRequest) {
 
   // The id only: names are personal data (5.8).
   await logAdminAction('staff_create', id, { role }, clientIp(req.headers))
-  return ok({ success: true, id }, { status: 201 })
+  // The secret is shown this once, for the person's authenticator app.
+  return ok({ success: true, id, totpSecret, otpauthUri: otpauthUri(username, totpSecret) }, { status: 201 })
 }

@@ -315,4 +315,34 @@ CREATE TABLE IF NOT EXISTS staff_users (
 )
 `,
   },
+  {
+    id: "staff-02-users-totp-secret",
+    sql: `
+ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS totp_secret TEXT
+`,
+  },
+  {
+    id: "staff-03-users-totp-last-step",
+    sql: `
+ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS totp_last_step BIGINT
+`,
+  },
+  {
+    id: "staff-04-users-failed-logins",
+    sql: `
+ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAULT 0
+`,
+  },
+  {
+    id: "staff-05-users-locked-until",
+    sql: `
+ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ
+`,
+  },
+  {
+    id: "staff-06-users-sessions-valid-after",
+    sql: `
+ALTER TABLE staff_users ADD COLUMN IF NOT EXISTS sessions_valid_after TIMESTAMPTZ
+`,
+  },
 ];

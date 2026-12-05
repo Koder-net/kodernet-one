@@ -1,10 +1,10 @@
-import { createHash, createHmac, timingSafeEqual } from 'crypto'
 import { cookies } from 'next/headers'
 import { NextRequest } from 'next/server'
-import type { Actor } from './staff.ts'
+import { sql } from './db.ts'
+import { makeSessionToken, readSessionToken, safeEqual } from './session.ts'
+import type { Actor, Role } from './staff.ts'
 
 export const SESSION_COOKIE = 'admin_session'
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000 // 12 hours
 
 function adminSecret(): string {
   const secret = process.env.ADMIN_SECRET
@@ -12,33 +12,14 @@ function adminSecret(): string {
   return secret
 }
 
-/**
- * Constant-time string compare. Both sides are hashed first, so the secret's
- * length does not leak (AGENTS.md 5.4).
- */
-function safeEqual(a: string, b: string): boolean {
-  const digest = (value: string) => createHash('sha256').update(value, 'utf-8').digest()
-  return timingSafeEqual(digest(a), digest(b))
+/** A session for a staff member, or a break-glass session when `userId` is null. */
+export function createSessionToken(userId: string | null = null): { token: string; expiresAt: Date } {
+  return makeSessionToken(adminSecret(), userId, new Date())
 }
 
-function sign(payload: string): string {
-  return createHmac('sha256', adminSecret()).update(payload).digest('hex')
-}
-
-/** Stateless session token: "<expiresAtMs>.<hmac>" — no session table needed. */
-export function createSessionToken(): { token: string; expiresAt: Date } {
-  const expiresAt = Date.now() + SESSION_TTL_MS
-  const payload = String(expiresAt)
-  return { token: `${payload}.${sign(payload)}`, expiresAt: new Date(expiresAt) }
-}
-
+/** Signature and expiry only. proxy.ts uses it to redirect; it grants nothing. */
 export function verifySessionToken(token: string | undefined | null): boolean {
-  if (!token) return false
-  const [payload, signature] = token.split('.')
-  if (!payload || !signature) return false
-  if (!safeEqual(signature, sign(payload))) return false
-  const expiresAt = Number(payload)
-  return Number.isFinite(expiresAt) && expiresAt > Date.now()
+  return readSessionToken(adminSecret(), token, new Date()) !== null
 }
 
 export function isValidAdminSecret(candidate: string | undefined | null): boolean {
@@ -47,22 +28,40 @@ export function isValidAdminSecret(candidate: string | undefined | null): boolea
 }
 
 /**
+ * Who a session token or admin secret belongs to, or null. A staff session also
+ * stops working when the account is disabled or its sign-in is reset.
+ */
+export async function findActor(secretHeader: string | null, token: string | undefined): Promise<Actor | null> {
+  if (isValidAdminSecret(secretHeader)) return { id: 'break-glass', role: 'break-glass' }
+
+  const session = readSessionToken(adminSecret(), token, new Date())
+  if (!session) return null
+  if (session.userId === null) return { id: 'break-glass', role: 'break-glass' }
+
+  const [user] = await sql<{ role: Role }>`
+    SELECT role FROM staff_users
+    WHERE id = ${session.userId}
+      AND disabled_at IS NULL
+      AND (sessions_valid_after IS NULL OR sessions_valid_after <= ${session.issuedAt})
+  `
+  return user ? { id: session.userId, role: user.role } : null
+}
+
+/**
  * Authorize an admin request. Accepts either a session cookie (browser panel)
  * or the legacy `x-admin-secret` header (scripts / existing integrations).
  *
- * Every admin route calls this directly — proxy.ts is a convenience redirect
- * layer, not the security boundary (see Next.js proxy docs: always verify auth
- * inside the handler).
+ * Every admin route calls this (or isAuthorized) directly — proxy.ts is a
+ * convenience redirect layer, not the security boundary (see Next.js proxy
+ * docs: always verify auth inside the handler).
  */
-export async function isAuthorized(req: NextRequest): Promise<boolean> {
-  if (isValidAdminSecret(req.headers.get('x-admin-secret'))) return true
+export async function getActor(req: NextRequest): Promise<Actor | null> {
   const store = await cookies()
-  return verifySessionToken(store.get(SESSION_COOKIE)?.value)
+  return findActor(req.headers.get('x-admin-secret'), store.get(SESSION_COOKIE)?.value)
 }
 
-/** Who sent the request, or null when it is not authorized. */
-export async function getActor(req: NextRequest): Promise<Actor | null> {
-  return (await isAuthorized(req)) ? { id: 'break-glass', role: 'break-glass' } : null
+export async function isAuthorized(req: NextRequest): Promise<boolean> {
+  return (await getActor(req)) !== null
 }
 
 export const SESSION_COOKIE_OPTIONS = {
