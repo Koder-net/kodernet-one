@@ -114,3 +114,20 @@ DO $$ BEGIN IF EXISTS (
 ) THEN
   UPDATE quotations SET status = 'issued' WHERE issued_at IS NOT NULL AND status = 'draft';
 END IF; END $$;
+
+-- Quotation send ledger per channel with retry count (QT5; D13).
+CREATE TABLE IF NOT EXISTS quotation_sends (
+  id            TEXT        PRIMARY KEY,
+  quotation_id  TEXT        NOT NULL REFERENCES quotations (id),
+  channel       TEXT        NOT NULL CHECK (channel IN ('whatsapp', 'email')),
+  status        TEXT        NOT NULL CHECK (status IN ('sent', 'failed')),
+  attempt_count INTEGER     NOT NULL CHECK (attempt_count >= 1),
+  provider      TEXT        NOT NULL,
+  external_id   TEXT,
+  error_reason  TEXT,
+  sent_by       TEXT        NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS quotation_sends_quotation_idx
+  ON quotation_sends (quotation_id, created_at);

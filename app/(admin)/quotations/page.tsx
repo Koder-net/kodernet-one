@@ -43,6 +43,12 @@ import { fmtColombo, fmtDate, fmtMoney } from '@/lib/format.ts'
 import { colomboDate } from '@/lib/input.ts'
 import { formatRs, fromDbNumeric } from '@/lib/money.ts'
 import {
+  MAX_MESSAGE_ATTEMPTS,
+  type DeliveryMode,
+  type RequestedChannel,
+  type SendAttemptSummary,
+} from '@/lib/comms/messaging.ts'
+import {
   calculateQuote,
   parseQuoteDiscount,
   type QuotationStatus,
@@ -96,6 +102,19 @@ interface QuotationLineRow {
 
 interface QuotationDetailRow extends QuotationSummaryRow {
   lines: QuotationLineRow[]
+}
+
+interface QuotationSendRow {
+  id: string
+  quotationId: string
+  channel: 'whatsapp' | 'email'
+  status: 'sent' | 'failed'
+  attemptCount: number
+  provider: string
+  externalId: string | null
+  errorReason: string | null
+  sentBy: string
+  createdAt: string
 }
 
 const STATUS_BADGE: Record<QuotationStatus, { label: string; style: string }> = {
@@ -176,6 +195,7 @@ function QuotationDetailModal({
   busy,
   onClose,
   onDownloadPdf,
+  onOpenSend,
   onEditDraft,
   onChangeStatus,
 }: {
@@ -183,6 +203,7 @@ function QuotationDetailModal({
   busy: boolean
   onClose: () => void
   onDownloadPdf: (id: string) => void
+  onOpenSend: (quote: QuotationSummaryRow) => void
   onEditDraft: (detail: QuotationDetailRow) => void
   onChangeStatus: (id: string, nextStatus: QuotationStatus) => void
 }) {
@@ -293,6 +314,11 @@ function QuotationDetailModal({
             <Button variant="secondary" icon={Download} disabled={busy} onClick={() => onDownloadPdf(detail.id)}>
               Download PDF
             </Button>
+            {detail.status !== 'draft' && (
+              <Button variant="secondary" icon={Send} disabled={busy} onClick={() => onOpenSend(detail)}>
+                Send quote
+              </Button>
+            )}
             {detail.status === 'draft' && (
               <>
                 <Button variant="secondary" icon={Edit3} disabled={busy} onClick={() => onEditDraft(detail)}>
@@ -643,6 +669,175 @@ function QuotationFormModal({
   )
 }
 
+function SendQuotationModal({
+  quote,
+  onClose,
+  onNotified,
+}: {
+  quote: QuotationSummaryRow
+  onClose: () => void
+  onNotified: (message: string) => void
+}) {
+  const { data, reload } = usePolling<{ sends: QuotationSendRow[] }>(
+    `/api/admin/quotations/${encodeURIComponent(quote.id)}/send`
+  )
+  const [channel, setChannel] = useState<RequestedChannel>('auto')
+  const [mode, setMode] = useState<DeliveryMode>('manual')
+  const [sending, setSending] = useState(false)
+  const [errMsg, setErrMsg] = useState('')
+  const [shareUrls, setShareUrls] = useState<{ channel: string; url: string }[]>([])
+
+  const sends = data?.sends ?? []
+
+  async function submitSend() {
+    setSending(true)
+    setErrMsg('')
+    setShareUrls([])
+    try {
+      const res = await adminFetch<{
+        success: boolean
+        results: SendAttemptSummary[]
+      }>(`/api/admin/quotations/${encodeURIComponent(quote.id)}/send`, {
+        method: 'POST',
+        body: JSON.stringify({ channel, mode }),
+      })
+      const links = res.results
+        .filter((r) => typeof r.shareUrl === 'string' && r.shareUrl.length > 0)
+        .map((r) => ({ channel: r.channel, url: r.shareUrl! }))
+      setShareUrls(links)
+      for (const link of links) {
+        window.open(link.url, '_blank', 'noopener,noreferrer')
+      }
+      onNotified(`Logged send via ${res.results.map((r) => r.channel).join(' + ')}`)
+      reload()
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Failed to send quotation')
+      reload()
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`Send quotation to ${quote.customerName}`} width="max-w-2xl">
+      <div className="space-y-4 text-sm">
+        <div className="rounded-2xl bg-surface p-3.5 text-xs text-muted-foreground">
+          <p>
+            WhatsApp/Phone: <strong className="text-foreground">{quote.customerPhone || 'Not set'}</strong>
+            {' · '}Email: <strong className="text-foreground">{quote.customerEmail || 'Not set'}</strong>
+          </p>
+          <p className="mt-1">
+            Default (D13): sends to WhatsApp first and Email as secondary when available. Automated API retries transient
+            errors up to {MAX_MESSAGE_ATTEMPTS} attempts.
+          </p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Channel (D13)">
+            <Select value={channel} onChange={(v) => setChannel(v as RequestedChannel)}>
+              <option value="auto">Auto (WhatsApp primary + Email secondary)</option>
+              <option value="whatsapp">WhatsApp only</option>
+              <option value="email">Email only</option>
+              <option value="both">Both WhatsApp and Email</option>
+            </Select>
+          </Field>
+          <Field label="Delivery method">
+            <Select value={mode} onChange={(v) => setMode(v as DeliveryMode)}>
+              <option value="manual">Open WhatsApp / Email app & log</option>
+              <option value="api">Automated gateway API (retry up to {MAX_MESSAGE_ATTEMPTS}x)</option>
+            </Select>
+          </Field>
+        </div>
+
+        {shareUrls.length > 0 && (
+          <div className="space-y-1.5 rounded-2xl bg-good/10 p-3 text-xs text-good ring-1 ring-inset ring-good/25">
+            <p className="font-semibold">Share links prepared and logged:</p>
+            <div className="flex flex-wrap gap-2">
+              {shareUrls.map((l) => (
+                <a
+                  key={l.channel}
+                  href={l.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-medium"
+                >
+                  Open {l.channel}
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {errMsg && (
+          <p role="alert" className="text-xs font-medium text-bad">
+            {errMsg}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose} disabled={sending}>
+            Close
+          </Button>
+          <Button icon={Send} onClick={() => void submitSend()} disabled={sending}>
+            {sending ? 'Sending…' : 'Send & log'}
+          </Button>
+        </div>
+
+        <div className="border-t border-border pt-3">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Send log ({sends.length})
+          </p>
+          {sends.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No sends recorded yet.</p>
+          ) : (
+            <div className="max-h-56 overflow-y-auto rounded-2xl border border-border">
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Channel</th>
+                    <th className={tableCls.th}>Status</th>
+                    <th className={tableCls.th}>Attempts</th>
+                    <th className={tableCls.th}>Provider</th>
+                    <th className={tableCls.th}>Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sends.map((s) => (
+                    <tr key={s.id} className={tableCls.row}>
+                      <td className="px-3 py-2 text-xs font-medium capitalize text-foreground">{s.channel}</td>
+                      <td className="px-3 py-2 text-xs">
+                        <Badge
+                          className={
+                            s.status === 'sent'
+                              ? 'bg-good/15 text-good ring-1 ring-inset ring-good/30'
+                              : 'bg-bad/15 text-bad ring-1 ring-inset ring-bad/25'
+                          }
+                        >
+                          {s.status}
+                        </Badge>
+                        {s.errorReason && (
+                          <p className="mt-0.5 text-[11px] text-bad">{s.errorReason}</p>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-xs tabular-nums text-muted-foreground">
+                        {s.attemptCount} / {MAX_MESSAGE_ATTEMPTS}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground">{s.provider}</td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
+                        {fmtColombo(s.createdAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 export default function QuotationsPage() {
   const { data, loading, error, reload } = usePolling<{ quotations: QuotationSummaryRow[] }>(
     '/api/admin/quotations'
@@ -654,6 +849,7 @@ export default function QuotationsPage() {
   const [viewingId, setViewingId] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [editingQuote, setEditingQuote] = useState<QuotationDetailRow | null>(null)
+  const [sendingQuote, setSendingQuote] = useState<QuotationSummaryRow | null>(null)
   const [busy, setBusy] = useState(false)
   const [toast, say] = useToast()
 
@@ -759,6 +955,9 @@ export default function QuotationsPage() {
       { label: 'View details', onSelect: () => setViewingId(q.id) },
       { label: 'Download PDF', onSelect: () => downloadPdf(q.id) },
     ]
+    if (q.status !== 'draft') {
+      actions.push({ label: 'Send quote (WhatsApp / Email)', onSelect: () => setSendingQuote(q) })
+    }
     if (q.status === 'draft') {
       actions.push({ label: 'Edit draft', onSelect: () => void openEditForRow(q.id) })
       actions.push({ label: 'Issue quotation', tone: 'ok', onSelect: () => void changeStatus(q.id, 'issued') })
@@ -903,12 +1102,28 @@ export default function QuotationsPage() {
           busy={busy}
           onClose={() => setViewingId(null)}
           onDownloadPdf={downloadPdf}
+          onOpenSend={(quote) => {
+            setViewingId(null)
+            setSendingQuote(quote)
+          }}
           onEditDraft={(detail) => {
             setViewingId(null)
             setEditingQuote(detail)
             setFormOpen(true)
           }}
           onChangeStatus={(id, nextStatus) => void changeStatus(id, nextStatus)}
+        />
+      )}
+
+      {sendingQuote && (
+        <SendQuotationModal
+          key={sendingQuote.id}
+          quote={sendingQuote}
+          onClose={() => setSendingQuote(null)}
+          onNotified={(msg) => {
+            say(msg)
+            reload()
+          }}
         />
       )}
 

@@ -757,4 +757,28 @@ DO $$ BEGIN IF EXISTS (
 END IF; END $$
 `,
   },
+  {
+    id: "sales-30-quotation-sends",
+    sql: `
+CREATE TABLE IF NOT EXISTS quotation_sends (
+  id            TEXT        PRIMARY KEY,
+  quotation_id  TEXT        NOT NULL REFERENCES quotations (id),
+  channel       TEXT        NOT NULL CHECK (channel IN ('whatsapp', 'email')),
+  status        TEXT        NOT NULL CHECK (status IN ('sent', 'failed')),
+  attempt_count INTEGER     NOT NULL CHECK (attempt_count >= 1),
+  provider      TEXT        NOT NULL,
+  external_id   TEXT,
+  error_reason  TEXT,
+  sent_by       TEXT        NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "sales-31-quotation-sends-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS quotation_sends_quotation_idx
+  ON quotation_sends (quotation_id, created_at)
+`,
+  },
 ];
