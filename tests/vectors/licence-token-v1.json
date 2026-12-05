@@ -1,0 +1,71 @@
+{
+  "note": "Shared Ed25519 licence token test vectors for Node and Dart (L4). Keys are RFC 8032 test vector #1 ONLY; never use in production.",
+  "version": "kn1",
+  "kid": "test-v1",
+  "testPrivateSeedHex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "testPublicKeyRawHex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+  "testPublicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\n-----END PUBLIC KEY-----\n",
+  "verifiedAtIso": "2026-12-05T13:00:00.000Z",
+  "expiredAtIso": "2026-12-13T00:00:00.000Z",
+  "vectors": [
+    {
+      "name": "valid licence token",
+      "claims": {
+        "kind": "licence",
+        "sub": "sha256:0123456789abcdef0123456789abcdef",
+        "machineId": "machine-demo-001",
+        "edition": "pro_online",
+        "plan": "1year",
+        "features": [
+          "pos.billing",
+          "pos.inventory",
+          "sync.cloud",
+          "messaging.whatsapp"
+        ],
+        "locked": false,
+        "lockedCapabilities": [
+          "export_backup",
+          "activate",
+          "offline_unlock",
+          "recheck"
+        ],
+        "iat": 1796472000,
+        "exp": 1797076800,
+        "warningAt": 1797000000,
+        "lockAt": 1797604800
+      },
+      "signingInput": "kn1.test-v1.eyJraW5kIjoibGljZW5jZSIsInN1YiI6InNoYTI1NjowMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiIsIm1hY2hpbmVJZCI6Im1hY2hpbmUtZGVtby0wMDEiLCJlZGl0aW9uIjoicHJvX29ubGluZSIsInBsYW4iOiIxeWVhciIsImZlYXR1cmVzIjpbInBvcy5iaWxsaW5nIiwicG9zLmludmVudG9yeSIsInN5bmMuY2xvdWQiLCJtZXNzYWdpbmcud2hhdHNhcHAiXSwibG9ja2VkIjpmYWxzZSwibG9ja2VkQ2FwYWJpbGl0aWVzIjpbImV4cG9ydF9iYWNrdXAiLCJhY3RpdmF0ZSIsIm9mZmxpbmVfdW5sb2NrIiwicmVjaGVjayJdLCJpYXQiOjE3OTY0NzIwMDAsImV4cCI6MTc5NzA3NjgwMCwid2FybmluZ0F0IjoxNzk3MDAwMDAwLCJsb2NrQXQiOjE3OTc2MDQ4MDB9",
+      "signatureB64Url": "Cjo75GAlHgsoXXvqhm-F0OxfJdUVIa_HN9mJPFhdSsG-4gTYcaUXQToC0UaMTiNZsRztTR9CuYm-0xH0xfVmAg",
+      "token": "kn1.test-v1.eyJraW5kIjoibGljZW5jZSIsInN1YiI6InNoYTI1NjowMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiIsIm1hY2hpbmVJZCI6Im1hY2hpbmUtZGVtby0wMDEiLCJlZGl0aW9uIjoicHJvX29ubGluZSIsInBsYW4iOiIxeWVhciIsImZlYXR1cmVzIjpbInBvcy5iaWxsaW5nIiwicG9zLmludmVudG9yeSIsInN5bmMuY2xvdWQiLCJtZXNzYWdpbmcud2hhdHNhcHAiXSwibG9ja2VkIjpmYWxzZSwibG9ja2VkQ2FwYWJpbGl0aWVzIjpbImV4cG9ydF9iYWNrdXAiLCJhY3RpdmF0ZSIsIm9mZmxpbmVfdW5sb2NrIiwicmVjaGVjayJdLCJpYXQiOjE3OTY0NzIwMDAsImV4cCI6MTc5NzA3NjgwMCwid2FybmluZ0F0IjoxNzk3MDAwMDAwLCJsb2NrQXQiOjE3OTc2MDQ4MDB9.Cjo75GAlHgsoXXvqhm-F0OxfJdUVIa_HN9mJPFhdSsG-4gTYcaUXQToC0UaMTiNZsRztTR9CuYm-0xH0xfVmAg"
+    },
+    {
+      "name": "valid offline unlock token",
+      "claims": {
+        "kind": "offline_unlock",
+        "sub": "sha256:0123456789abcdef0123456789abcdef",
+        "machineId": "machine-demo-001",
+        "edition": "pro_online",
+        "plan": "1year",
+        "features": [
+          "pos.billing",
+          "pos.inventory",
+          "sync.cloud",
+          "messaging.whatsapp"
+        ],
+        "locked": false,
+        "lockedCapabilities": [
+          "export_backup",
+          "activate",
+          "offline_unlock",
+          "recheck"
+        ],
+        "iat": 1796472000,
+        "exp": 1796644800,
+        "jti": "unlock-demo-001"
+      },
+      "signingInput": "kn1.test-v1.eyJraW5kIjoib2ZmbGluZV91bmxvY2siLCJzdWIiOiJzaGEyNTY6MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJtYWNoaW5lSWQiOiJtYWNoaW5lLWRlbW8tMDAxIiwiZWRpdGlvbiI6InByb19vbmxpbmUiLCJwbGFuIjoiMXllYXIiLCJmZWF0dXJlcyI6WyJwb3MuYmlsbGluZyIsInBvcy5pbnZlbnRvcnkiLCJzeW5jLmNsb3VkIiwibWVzc2FnaW5nLndoYXRzYXBwIl0sImxvY2tlZCI6ZmFsc2UsImxvY2tlZENhcGFiaWxpdGllcyI6WyJleHBvcnRfYmFja3VwIiwiYWN0aXZhdGUiLCJvZmZsaW5lX3VubG9jayIsInJlY2hlY2siXSwiaWF0IjoxNzk2NDcyMDAwLCJleHAiOjE3OTY2NDQ4MDAsImp0aSI6InVubG9jay1kZW1vLTAwMSJ9",
+      "signatureB64Url": "3jcBSNlps_aMqrrhsSLQvW-ejZF6qRDKuWmX1vXnZbgqgZeO-xYKW6WhIcXroRhBCipT147nf8bO1WolMwJEAg",
+      "token": "kn1.test-v1.eyJraW5kIjoib2ZmbGluZV91bmxvY2siLCJzdWIiOiJzaGEyNTY6MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJtYWNoaW5lSWQiOiJtYWNoaW5lLWRlbW8tMDAxIiwiZWRpdGlvbiI6InByb19vbmxpbmUiLCJwbGFuIjoiMXllYXIiLCJmZWF0dXJlcyI6WyJwb3MuYmlsbGluZyIsInBvcy5pbnZlbnRvcnkiLCJzeW5jLmNsb3VkIiwibWVzc2FnaW5nLndoYXRzYXBwIl0sImxvY2tlZCI6ZmFsc2UsImxvY2tlZENhcGFiaWxpdGllcyI6WyJleHBvcnRfYmFja3VwIiwiYWN0aXZhdGUiLCJvZmZsaW5lX3VubG9jayIsInJlY2hlY2siXSwiaWF0IjoxNzk2NDcyMDAwLCJleHAiOjE3OTY2NDQ4MDAsImp0aSI6InVubG9jay1kZW1vLTAwMSJ9.3jcBSNlps_aMqrrhsSLQvW-ejZF6qRDKuWmX1vXnZbgqgZeO-xYKW6WhIcXroRhBCipT147nf8bO1WolMwJEAg"
+    }
+  ]
+}
