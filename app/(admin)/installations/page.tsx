@@ -30,7 +30,7 @@ interface Installation {
   db_size_mb: number | null
   disk_free_gb: number | null
   disk_total_gb: number | null
-  revenue_today: number | null
+  revenue_today: string | null
   pos_user_count: number | null
   branch_count: number | null
   pending_commands: number

@@ -3,11 +3,11 @@
 import Link from 'next/link'
 import { usePolling } from '@/components/hooks'
 import { Card, StatCard, Badge, Spinner } from '@/components/ui'
-import { AreaTrend, BarList, Point } from '@/components/Chart'
+import { AreaTrend, MoneyTrend, BarList, Point, MoneyPoint } from '@/components/Chart'
+import { fromDbNumeric } from '@/lib/money.ts'
 import {
   fmtMoney,
   fmtNumber,
-  fmtCompact,
   fmtRelative,
   fmtDate,
   fmtBytes,
@@ -19,8 +19,8 @@ interface Overview {
   fleet: { total_installs: number; online_now: number; offline_48h: number; locked_count: number }
   licenses: { total_keys: number; active: number; unused: number; expired: number; deactivated: number }
   revenue: {
-    fleet_revenue_today: number
-    fleet_revenue_total: number
+    fleet_revenue_today: string
+    fleet_revenue_total: string
     fleet_sales_today: number
     fleet_db_mb: number
   }
@@ -35,7 +35,7 @@ interface Overview {
     hostname: string | null
     nickname: string | null
   }[]
-  revenueTrend: { date: string; revenue: number; sales: number }[]
+  revenueTrend: { date: string; revenue: string; sales: number }[]
   activationTrend: { date: string; count: number }[]
   versionSpread: { version: string; count: number }[]
   recentActions: { action: string; target: string | null; created_at: string }[]
@@ -51,9 +51,9 @@ export default function DashboardPage() {
   if (error) return <p className="text-red-400">{error}</p>
   if (!data) return null
 
-  const revenuePoints: Point[] = data.revenueTrend.map((d) => ({
+  const revenuePoints: MoneyPoint[] = data.revenueTrend.map((d) => ({
     label: shortDay(d.date),
-    value: d.revenue,
+    cents: fromDbNumeric(d.revenue),
     secondary: { label: 'Sales', value: fmtNumber(d.sales) },
   }))
 
@@ -113,11 +113,7 @@ export default function DashboardPage() {
         <Card className="p-5 lg:col-span-2">
           <h2 className="font-semibold mb-1">Fleet Revenue</h2>
           <p className="text-xs text-gray-500 mb-3">Daily total across all installations · last 30 days</p>
-          <AreaTrend
-            data={revenuePoints}
-            format={(v) => fmtMoney(v)}
-            axisFormat={(v) => fmtCompact(v)}
-          />
+          <MoneyTrend data={revenuePoints} />
         </Card>
 
         <Card className="p-5">

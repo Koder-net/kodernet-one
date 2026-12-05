@@ -17,14 +17,14 @@ import {
   StatCard,
   adminFetch,
 } from '@/components/ui'
-import { AreaTrend, Point } from '@/components/Chart'
+import { MoneyTrend, MoneyPoint } from '@/components/Chart'
+import { fromDbNumeric } from '@/lib/money.ts'
 import {
   fmtDateTime,
   fmtRelative,
   fmtDate,
   fmtMoney,
   fmtNumber,
-  fmtCompact,
   fmtBytes,
   fmtUptime,
   isExpired,
@@ -68,9 +68,9 @@ interface Stats {
   uptime_seconds: number | null
   last_backup_at: string | null
   sales_today: number | null
-  revenue_today: number | null
+  revenue_today: string | null
   sales_total: number | null
-  revenue_total: number | null
+  revenue_total: string | null
   product_count: number | null
   customer_count: number | null
 }
@@ -115,7 +115,7 @@ interface Detail {
   stats: Stats | null
   users: PosUser[]
   branches: PosBranch[]
-  dailyStats: { date: string; sales_count: number; revenue: number }[]
+  dailyStats: { date: string; sales_count: number; revenue: string }[]
   logs: LogRow[]
   commands: CommandRow[]
 }
@@ -201,9 +201,9 @@ function InstallationDetail({ params }: PageProps) {
       ? ((stats.disk_total_gb - stats.disk_free_gb) / stats.disk_total_gb) * 100
       : null
 
-  const salesPoints: Point[] = data.dailyStats.map((d) => ({
+  const salesPoints: MoneyPoint[] = data.dailyStats.map((d) => ({
     label: new Date(d.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
-    value: d.revenue,
+    cents: fromDbNumeric(d.revenue),
     secondary: { label: 'Sales', value: fmtNumber(d.sales_count) },
   }))
 
@@ -445,12 +445,7 @@ function InstallationDetail({ params }: PageProps) {
         <Card className="p-5">
           <h2 className="font-semibold mb-1">Daily Revenue</h2>
           <p className="text-xs text-gray-500 mb-3">Last 30 days · hover for sale counts</p>
-          <AreaTrend
-            data={salesPoints}
-            height={220}
-            format={(v) => fmtMoney(v)}
-            axisFormat={(v) => fmtCompact(v)}
-          />
+          <MoneyTrend data={salesPoints} height={220} />
         </Card>
       )}
 

@@ -1,16 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { isAuthorized } from '@/lib/auth.ts'
+import { normalizeDbMoneyOrNull } from '@/lib/format.ts'
 
 export async function GET(req: NextRequest) {
   if (!(await isAuthorized(req))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  // NUMERIC columns are cast to float: the Neon driver returns raw NUMERIC as a
-  // *string* to preserve precision, which breaks arithmetic and .toFixed() in
-  // the UI. Casting here keeps the JSON matching the client's number types.
-  const installations = await sql`
+  // Non-money telemetry columns stay ::float; money columns (revenue_*) stay
+  // NUMERIC strings and are normalized via fromDbNumeric / toDbNumeric (5.1).
+  const rows = await sql<{
+    revenue_today: string | null
+    revenue_total: string | null
+    [key: string]: unknown
+  }>`
     SELECT
       i.id, i.machine_id, i.hostname, i.nickname, i.cpu_model, i.platform,
       i.os_version, i.arch, i.app_version, i.ip_address, i.country, i.city,
@@ -27,8 +31,8 @@ export async function GET(req: NextRequest) {
       s.disk_free_gb::float  AS disk_free_gb,
       s.disk_total_gb::float AS disk_total_gb,
       s.sales_today,
-      s.revenue_today::float AS revenue_today,
-      s.revenue_total::float AS revenue_total,
+      s.revenue_today        AS revenue_today,
+      s.revenue_total        AS revenue_total,
       s.pos_user_count,
       s.branch_count,
       s.last_backup_at,
@@ -39,6 +43,12 @@ export async function GET(req: NextRequest) {
     LEFT JOIN installation_stats s ON s.machine_id = i.machine_id
     ORDER BY i.last_seen_at DESC
   `
+
+  const installations = rows.map((row) => ({
+    ...row,
+    revenue_today: normalizeDbMoneyOrNull(row.revenue_today),
+    revenue_total: normalizeDbMoneyOrNull(row.revenue_total),
+  }))
 
   return NextResponse.json({ installations })
 }

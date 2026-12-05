@@ -1,5 +1,10 @@
 /** Shared display formatters for the admin panel. */
 
+import { type Cents, formatRs, fromDbNumeric, toDbNumeric } from './money.ts'
+
+const ZERO = BigInt(0)
+const HUNDRED = BigInt(100)
+
 export function fmtDate(d: string | null | undefined): string {
   if (!d) return '—'
   return new Date(d).toLocaleDateString('en-GB', {
@@ -31,10 +36,74 @@ export function fmtRelative(d: string | null | undefined): string {
   return fmtDate(d)
 }
 
-export function fmtMoney(n: number | string | null | undefined): string {
-  const v = typeof n === 'string' ? parseFloat(n) : (n ?? 0)
-  if (!Number.isFinite(v)) return 'Rs. 0'
-  return `Rs. ${v.toLocaleString('en-LK', { maximumFractionDigits: 0 })}`
+export function fmtMoney(value: Cents | string | null | undefined): string {
+  if (value == null || value === '') return formatRs(ZERO)
+  const cents = typeof value === 'bigint' ? value : fromDbNumeric(value)
+  return formatRs(cents)
+}
+
+/** Validate and normalize a required NUMERIC(14,2) string via Cents. */
+export function normalizeDbMoney(value: string): string {
+  return toDbNumeric(fromDbNumeric(value))
+}
+
+/** Validate and normalize a nullable NUMERIC(14,2) string via Cents. */
+export function normalizeDbMoneyOrNull(value: string | null | undefined): string | null {
+  return value == null ? null : toDbNumeric(fromDbNumeric(value))
+}
+
+/** Compact rupee label for chart axis ticks, computed from exact Cents without floats. */
+export function fmtCompactRs(cents: Cents): string {
+  const sign = cents < ZERO ? '-' : ''
+  const abs = cents < ZERO ? -cents : cents
+  const whole = (abs + BigInt(50)) / HUNDRED
+
+  if (whole >= BigInt(10_000_000)) {
+    return `${sign}${(whole + BigInt(500_000)) / BigInt(1_000_000)}M`
+  }
+  if (whole >= BigInt(1_000_000)) {
+    const tenths = (whole + BigInt(50_000)) / BigInt(100_000)
+    return `${sign}${tenths / BigInt(10)}.${tenths % BigInt(10)}M`
+  }
+  if (whole >= BigInt(10_000)) {
+    return `${sign}${(whole + BigInt(500)) / BigInt(1_000)}k`
+  }
+  if (whole >= BigInt(1_000)) {
+    const tenths = (whole + BigInt(50)) / BigInt(100)
+    return `${sign}${tenths / BigInt(10)}.${tenths % BigInt(10)}k`
+  }
+  if (abs === ZERO) return '0'
+  if (abs < HUNDRED) return `${sign}0.${(abs % HUNDRED).toString().padStart(2, '0')}`
+  return `${sign}${whole.toString()}`
+}
+
+/** Nice Y-axis upper bound in cents (1, 2, 5 × 10^n rupees) without floats. */
+export function niceMaxCents(maxCents: Cents): Cents {
+  if (maxCents <= ZERO) return BigInt(200)
+  const whole = (maxCents + BigInt(99)) / HUNDRED
+  let mag = BigInt(1)
+  while (mag * BigInt(10) <= whole) {
+    mag *= BigInt(10)
+  }
+  let niceWhole: bigint
+  if (whole <= mag) {
+    niceWhole = mag === BigInt(1) ? BigInt(2) : mag
+  } else if (whole <= mag * BigInt(2)) {
+    niceWhole = mag * BigInt(2)
+  } else if (whole <= mag * BigInt(5)) {
+    niceWhole = mag * BigInt(5)
+  } else {
+    niceWhole = mag * BigInt(10)
+  }
+  return niceWhole * HUNDRED
+}
+
+/** Dimensionless [0, 1] plot ratio for positioning a Cents value inside an SVG chart. */
+export function centsPlotRatio(cents: Cents, maxCents: Cents): number {
+  if (maxCents <= ZERO || cents <= ZERO) return 0
+  const clamped = cents > maxCents ? maxCents : cents
+  const bps = (clamped * BigInt(10_000)) / maxCents
+  return Number(bps) / 10_000
 }
 
 export function fmtNumber(n: number | string | null | undefined): string {
@@ -42,7 +111,7 @@ export function fmtNumber(n: number | string | null | undefined): string {
   return Number.isFinite(v) ? v.toLocaleString('en-US') : '0'
 }
 
-/** Compact form for chart axis ticks, where full currency strings don't fit. */
+/** Compact form for chart axis ticks, where full strings don't fit. */
 export function fmtCompact(n: number | string | null | undefined): string {
   const v = typeof n === 'string' ? parseFloat(n) : (n ?? 0)
   if (!Number.isFinite(v)) return '0'

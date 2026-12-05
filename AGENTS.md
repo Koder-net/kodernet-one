@@ -398,14 +398,14 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 
 | ID | Task | Needs | Blocked by | Done when |
 |---|---|---|---|---|
-| F6 | Split `db/catalog.sql` into one migration entry per statement in `lib/db/migrations.ts`. Add `schema_migrations`. Wire `POST /api/setup` to apply unapplied migrations. | F4, F19 | — | The migration list matches `db/catalog.sql` (unit test). Setup applies the catalog tables once. A second run applies nothing. |
-| F7 | First full check with dependencies installed. Fix errors in the existing code. | F18, F19 | Q2 | `npm run check` and `npm run build` pass. Each fix is listed in Section 12. |
+| F6 | Split `db/catalog.sql` into one migration entry per statement in `lib/db/migrations.ts`. Add `schema_migrations`. Wire `POST /api/setup` to apply unapplied migrations. | F18, F19 | — | The migration list matches `db/catalog.sql` (unit test). Setup applies the catalog tables once. A second run applies nothing. |
+| F7 | First full check with dependencies installed. Fix errors in the existing code. | F18, F19 | — | `npm run check` and `npm run build` pass. Each fix is listed in Section 12. |
 | F8 | Staff accounts: table, and admin create, list, disable. | F6 | — | Passwords are salted and hashed with `scrypt`, never stored in plain text. Hashing has unit tests. |
 | F9 | Admin login with password and TOTP 2FA. `ADMIN_SECRET` stays as break-glass. | F8 | — | Login needs the password and a valid TOTP code. The TOTP window logic has unit tests. Break-glass logins are audited (F10). |
 | F10 | Audit every admin change with the acting user. | F8 | — | `logAdminAction` records the actor ID. Break-glass actions are recorded as `break-glass`. |
 | F11 | Fix `GET /api/installations`: check `isAuthorized` first, and compare secrets with `isValidAdminSecret`. | F19 | — | No `===` on secrets. Auth works with a cookie or a header. The response shape is unchanged. Callers are confirmed first (Section 12). |
 | F12 | Stop writing plaintext licence keys to `admin_audit` in `keys/generate`. | F19 | — | The audit row stores only a key ID or hash prefix. Existing rows are noted in Section 12. |
-| F13 | Read the price sheet on the server through the Google Sheets API. Sign the service account JWT with `node:crypto`. | F3, Q1 | Q1 | Returns `SheetRow[]` for the Software Packages and Hardware tabs. Credentials come from env only and are never logged. Unit test with a mocked `fetch`. |
+| F13 | Read the price sheet on the server through the Google Sheets API. Sign the service account JWT with `node:crypto`. | F18 | — | Returns `SheetRow[]` for the Software Packages and Hardware tabs. Credentials come from env only and are never logged. Unit test with a mocked `fetch`. |
 | F14 | Catalog import: dry run, then commit. | F6, F13 | — | A dry run returns items and issues, with no writes. A commit upserts `catalog_items`, appends `catalog_price_history` when a price changes, and writes `catalog_import_runs`. |
 | F15 | Catalog admin page: items, prices, history, and the last import's issues. | F14 | — | Renders from the database. Amounts use `formatRs`. No float arithmetic on money. |
 | F16 | CI workflow that runs `npm run check`. | F7 | — | `.github/workflows/ci.yml` exists. It is switched on only when the owner hosts the repo (D20). |
@@ -414,7 +414,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | F19 | Port the license-server app into this repo: `app/api/*` (including the six POS endpoints), `app/(admin)/*`, `components/`, `proxy.ts`, and `lib/auth.ts`, `lib/db.ts`, `lib/audit.ts`, `lib/format.ts`, `lib/http.ts`, `lib/keygen.ts`. Source: pos-license-server at `645fd12`. Keep its raw SQL. Its database calls go through the `sql` tag in `lib/db.ts` (5.2). | F18 | — | `npm run build` passes after the F7 checks. All six POS paths exist with the same fields and status codes. No secret appears in code. The source commit is recorded in your ledger row. Do not fix F11 or F12 inside F19. |
 | F20 | Make the ported fleet admin follow 5.1 for money: the admin queries cast revenue `NUMERIC` to `::float`, and `fmtMoney` in `lib/format.ts` uses `parseFloat`. | F19 | — | Revenue is read with `fromDbNumeric` and shown with `formatRs`. Charts still render. |
 | F21 | The login page sends the user to whatever the `next` URL parameter holds. Accept only paths inside this app. | F19 | — | A `next` value that points to another site goes to `/`. The check has a unit test. |
-| F22 | `/api/register` sends each installation's IP address to `ip-api.com` over plain HTTP to find its country and city. Apply the owner's answer to Q11. | F19 | Q11 | The lookup does what Q11 says. L1 still passes. |
+| F22 | `/api/register` sends each installation's IP address to `ip-api.com` over plain HTTP to find its country and city. Apply the owner's answer to Q11. | F19 | — | The lookup does what Q11 says. L1 still passes. |
 
 ### Phase 2: licensing and fleet merge
 
@@ -510,20 +510,19 @@ Agents add a row when they are blocked. The owner writes the answer in the Answe
 
 Open:
 
-| ID | Question | Blocks | Raised | Answer |
-|---|---|---|---|---|
-| Q1 | Google Sheets access: a service account (recommended), or the owner's own Google login? | F13 | 2026-12-05 | — |
-| Q2 | Lint and typecheck baseline: fix errors in the existing code as part of F7, or as separate tasks? | F7 | 2026-12-05 | — |
-| Q11 | `/api/register` (ported from the license server) sends each customer machine's IP address to `ip-api.com` over unencrypted HTTP. Keep it, replace it, or remove it? IP addresses are personal data (5.8). | F22 | 2026-12-05 | — |
+(none)
 
 Answered:
 
 | ID | Question | Answer |
 |---|---|---|
+| Q1 | Google Sheets access: a service account (recommended), or the owner's own Google login? | Owner, chat 2026-12-05: use a Google service account. |
+| Q2 | Lint and typecheck baseline: fix errors in the existing code as part of F7, or as separate tasks? | Owner, chat 2026-12-05: fix existing lint/typecheck baseline (`1` warning in `components/ui.tsx`) inside F7. |
 | Q6 | Database layer: raw SQL or an ORM? | Raw SQL to Aiven PostgreSQL (D21). Recorded as D30. |
 | Q7 | Approve `pg` (node-postgres) as a runtime dependency, with `@types/pg` as a development dependency, for raw SQL to Aiven. | Approved 2026-12-05. See 5.9 and D30. |
 | Q8 | Link to the Google Sheet "Kodernet POS Prices". | https://docs.google.com/spreadsheets/d/1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4/edit?usp=sharing (Section 2). The ID goes in `.env.local`. |
 | Q9 | Where should agents work? | Owner, chat 2026-12-05: everything stays inside `D:\KODERNET\kodernet-one`, on the `main` branch only. No separate folders (git worktrees) and no other branches. Sections 6.2 and 6.4 were rewritten to match, with the owner's approval. |
+| Q11 | `/api/register` (ported from the license server) sends each customer machine's IP address to `ip-api.com` over unencrypted HTTP. Keep it, replace it, or remove it? IP addresses are personal data (5.8). | Owner, chat 2026-12-05: Option C — keep as-is (`http://ip-api.com` unchanged). |
 
 ## 11. Work ledger
 
@@ -539,6 +538,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | F11 | done | antigravity-2026-12-05-a | 2026-12-05 10:23 | `app/api/installations/route.ts`, `AGENTS.md` | `npm run check` (28 tests, 0 lint errors, 1 pre-existing warning in `components/ui.tsx`, tsc exit 0) and `npm run build`: exit 0. Not run against DB (`ADMIN_SECRET` not set). | Replaced `!== process.env.ADMIN_SECRET` with `isAuthorized(req)` (checks `isValidAdminSecret` header or session cookie). Confirmed zero internal/sibling-repo callers of `/api/installations` (admin UI uses `/api/admin/installations`). Response shape and CORS unchanged. Marked `done` at the owner's request. |
 | F12 | done | antigravity-2026-12-05-a | 2026-12-05 10:25 | `app/api/keys/generate/route.ts`, `lib/keygen.ts`, `tests/keygen.test.ts`, `AGENTS.md` | `npm run check` (30 tests, 0 lint errors, 1 pre-existing warning in `components/ui.tsx`, tsc exit 0) and `npm run build`: exit 0. Not run against DB (`DATABASE_CA_CERT` / `ADMIN_SECRET` not set). | `keys/generate` now inserts with `RETURNING id` and logs `{ count, type, key_ids, key_hashes }` via `keyHashPrefix` (12-char SHA-256 hex prefix) instead of plaintext `keys`; HTTP response still returns `keys` once at creation. Existing `admin_audit` rows noted in Section 12. Marked `done` at the owner's request. |
 | F21 | done | antigravity-2026-12-05-a | 2026-12-05 10:28 | `lib/redirect.ts`, `app/login/page.tsx`, `tests/redirect.test.ts`, `AGENTS.md` | `npm run check` (34 tests, 0 lint errors, 1 pre-existing warning in `components/ui.tsx`, tsc exit 0) and `npm run build`: exit 0. | Added pure `safeNextPath` in `lib/redirect.ts` rejecting non-app origins, protocol-relative `//`, backslashes, control chars, and dot-segment double slashes; wired into `app/login/page.tsx`. Marked `done` at the owner's request. |
+| F20 | done | antigravity-2026-12-05-a | 2026-12-05 10:42 | `app/api/admin/{overview,installations,installations/[machineId]}/route.ts`, `app/(admin)/{page,installations/page,installations/[machineId]/page}.tsx`, `lib/format.ts`, `components/Chart.tsx`, `tests/format.test.ts`, `AGENTS.md` | `npm run check` (38 tests, 0 lint errors, 1 pre-existing warning in `components/ui.tsx`, tsc exit 0) and `npm run build`: exit 0. Not rendered in browser (`DATABASE_CA_CERT` / `ADMIN_SECRET` not set during build check). | Removed `::float` on revenue columns in admin API queries; normalized with `fromDbNumeric` / `toDbNumeric`. Rewrote `fmtMoney` to use `fromDbNumeric` and `formatRs`; added `MoneyTrend` in `components/Chart.tsx` using `niceMaxCents` and `fmtCompactRs` (exact `Cents` tooltips, `bigint` axis scaling). Non-money telemetry (`db_size_mb`, `disk_*_gb`, `total_ram_gb`) left as `::float`. Also updated Section 8 (`F6`, `F7`, `F13`, `F22`) and Section 10 (`Q1`, `Q2`, `Q11`) per owner. Marked `done` at the owner's request. |
 
 ### 11.2 Archive
 
@@ -562,6 +562,7 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - Confirmed in F11: no code in `kodernet-one`, `pos-license-server`, `kodernet-pos2.0-techshop`, or `pos-mobile-offline-1` calls `/api/installations` (admin UI uses `/api/admin/installations`). Kept `GET /api/installations` with its `{ installations }` shape and CORS headers for legacy `x-admin-secret` / cookie callers.
 - Existing `admin_audit` rows created by earlier `pos-license-server` deployments (before F12) still hold plaintext `keys` inside `detail` for `license_generate` actions; leave or scrub them during production migration if needed. Also note that `keys/deactivate`, `keys/delete`, `keys/extend`, `keys/reactivate`, `keys/unbind`, and `keys/update` still log the `key` string in `admin_audit.target` until L2 hashes licence keys.
 - `safeNextPath` lives in pure `lib/redirect.ts` (no `next` imports so `npm test` runs it) and guards against `//`, `\`, control chars, and dot-segment collapses like `/foo/..//evil.com` (F21).
+- Admin revenue endpoints (`overview`, `installations`, `installations/[machineId]`) now keep `revenue*` as `NUMERIC` strings validated via `fromDbNumeric`/`toDbNumeric` and render exact `Cents` in `fmtMoney` and `MoneyTrend` (`components/Chart.tsx`), while non-money telemetry (`db_size_mb`, `disk_*_gb`, `total_ram_gb`) remains `::float` (F20).
 - `lib/money.ts` avoids BigInt literals because `tsconfig` targets ES2017. Write `BigInt(100)`, not `100n`.
 - Tests run with `node --experimental-strip-types`. Relative imports need the `.ts` extension.
 - A single-file `tsc` run needs `--ignoreConfig` to take files on the command line. Without it, tsc refuses.

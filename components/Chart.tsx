@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useMemo, useRef } from 'react'
+import { type Cents, formatRs } from '@/lib/money.ts'
+import { centsPlotRatio, fmtCompactRs, niceMaxCents } from '@/lib/format.ts'
 
 /**
  * Dependency-free SVG charts for the admin panel.
@@ -25,6 +27,25 @@ export interface Point {
   secondary?: { label: string; value: string }
 }
 
+export interface MoneyPoint {
+  label: string
+  cents: Cents
+  /** Optional secondary measure surfaced only in the tooltip. */
+  secondary?: { label: string; value: string }
+}
+
+interface PlotPoint {
+  label: string
+  ratio: number
+  formattedValue: string
+  secondary?: { label: string; value: string }
+}
+
+interface YTick {
+  ratio: number
+  label: string
+}
+
 function niceMax(v: number): number {
   if (v <= 0) return 1
   const mag = Math.pow(10, Math.floor(Math.log10(v)))
@@ -33,22 +54,15 @@ function niceMax(v: number): number {
   return step * mag
 }
 
-// ─── Area / line trend ────────────────────────────────────────────────────────
-
-export function AreaTrend({
-  data,
+function AreaTrendSvg({
+  points,
+  yTicks,
   height = 180,
-  format = (v: number) => String(v),
-  axisFormat,
 }: {
-  data: Point[]
+  points: PlotPoint[]
+  yTicks: YTick[]
   height?: number
-  /** Full-precision formatter used in the tooltip. */
-  format?: (v: number) => string
-  /** Compact formatter for axis ticks; falls back to `format`. */
-  axisFormat?: (v: number) => string
 }) {
-  const tick = axisFormat ?? format
   const [hover, setHover] = useState<number | null>(null)
   const ref = useRef<SVGSVGElement>(null)
 
@@ -59,31 +73,28 @@ export function AreaTrend({
   const padT = 12
   const padB = 24
 
-  const max = useMemo(() => niceMax(Math.max(...data.map((d) => d.value), 0)), [data])
-
-  if (data.length === 0) {
+  if (points.length === 0) {
     return <p className="text-gray-600 text-sm text-center py-12">No data yet.</p>
   }
 
   const plotW = W - padL - padR
   const plotH = H - padT - padB
-  const x = (i: number) => padL + (data.length === 1 ? plotW / 2 : (i / (data.length - 1)) * plotW)
-  const y = (v: number) => padT + plotH - (v / max) * plotH
+  const x = (i: number) => padL + (points.length === 1 ? plotW / 2 : (i / (points.length - 1)) * plotW)
+  const y = (ratio: number) => padT + plotH - ratio * plotH
 
-  const line = data.map((d, i) => `${i === 0 ? 'M' : 'L'} ${x(i)} ${y(d.value)}`).join(' ')
-  const area = `${line} L ${x(data.length - 1)} ${padT + plotH} L ${x(0)} ${padT + plotH} Z`
+  const line = points.map((d, i) => `${i === 0 ? 'M' : 'L'} ${x(i)} ${y(d.ratio)}`).join(' ')
+  const area = `${line} L ${x(points.length - 1)} ${padT + plotH} L ${x(0)} ${padT + plotH} Z`
 
   const handleMove = (e: React.MouseEvent) => {
     const rect = ref.current?.getBoundingClientRect()
     if (!rect) return
     const relX = ((e.clientX - rect.left) / rect.width) * W
-    const i = Math.round(((relX - padL) / plotW) * (data.length - 1))
-    setHover(i >= 0 && i < data.length ? i : null)
+    const i = Math.round(((relX - padL) / plotW) * (points.length - 1))
+    setHover(i >= 0 && i < points.length ? i : null)
   }
 
-  const ticks = [0, 0.5, 1].map((f) => max * f)
   // Thin out x labels so they never collide on dense ranges.
-  const labelEvery = Math.ceil(data.length / 8)
+  const labelEvery = Math.ceil(points.length / 8)
 
   return (
     <div className="relative">
@@ -95,11 +106,11 @@ export function AreaTrend({
         onMouseMove={handleMove}
         onMouseLeave={() => setHover(null)}
       >
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} stroke={GRID} strokeWidth={1} />
-            <text x={padL - 8} y={y(t) + 4} textAnchor="end" fill={AXIS_TEXT} fontSize={11}>
-              {tick(t)}
+        {yTicks.map((t, idx) => (
+          <g key={idx}>
+            <line x1={padL} x2={W - padR} y1={y(t.ratio)} y2={y(t.ratio)} stroke={GRID} strokeWidth={1} />
+            <text x={padL - 8} y={y(t.ratio) + 4} textAnchor="end" fill={AXIS_TEXT} fontSize={11}>
+              {t.label}
             </text>
           </g>
         ))}
@@ -114,7 +125,7 @@ export function AreaTrend({
         <path d={area} fill="url(#areaFill)" />
         <path d={line} fill="none" stroke={SERIES} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
 
-        {data.map((d, i) =>
+        {points.map((d, i) =>
           i % labelEvery === 0 ? (
             <text key={d.label} x={x(i)} y={H - 6} textAnchor="middle" fill={AXIS_TEXT} fontSize={10}>
               {d.label}
@@ -134,7 +145,7 @@ export function AreaTrend({
               strokeDasharray="3 3"
             />
             {/* 2px surface ring keeps the marker legible over the line */}
-            <circle cx={x(hover)} cy={y(data[hover].value)} r={5} fill={SERIES} stroke="#0b1220" strokeWidth={2} />
+            <circle cx={x(hover)} cy={y(points[hover].ratio)} r={5} fill={SERIES} stroke="#0b1220" strokeWidth={2} />
           </g>
         )}
       </svg>
@@ -148,17 +159,94 @@ export function AreaTrend({
             transform: 'translate(-50%, -8px)',
           }}
         >
-          <p className="text-gray-400">{data[hover].label}</p>
-          <p className="text-white font-semibold tabular-nums">{format(data[hover].value)}</p>
-          {data[hover].secondary && (
+          <p className="text-gray-400">{points[hover].label}</p>
+          <p className="text-white font-semibold tabular-nums">{points[hover].formattedValue}</p>
+          {points[hover].secondary && (
             <p className="text-gray-400 tabular-nums">
-              {data[hover].secondary!.label}: {data[hover].secondary!.value}
+              {points[hover].secondary!.label}: {points[hover].secondary!.value}
             </p>
           )}
         </div>
       )}
     </div>
   )
+}
+
+// ─── Area / line trend ────────────────────────────────────────────────────────
+
+export function AreaTrend({
+  data,
+  height = 180,
+  format = (v: number) => String(v),
+  axisFormat,
+}: {
+  data: Point[]
+  height?: number
+  /** Full-precision formatter used in the tooltip. */
+  format?: (v: number) => string
+  /** Compact formatter for axis ticks; falls back to `format`. */
+  axisFormat?: (v: number) => string
+}) {
+  const tick = axisFormat ?? format
+  const max = useMemo(() => niceMax(Math.max(...data.map((d) => d.value), 0)), [data])
+
+  const points: PlotPoint[] = useMemo(
+    () =>
+      data.map((d) => ({
+        label: d.label,
+        ratio: max > 0 ? d.value / max : 0,
+        formattedValue: format(d.value),
+        secondary: d.secondary,
+      })),
+    [data, format, max]
+  )
+
+  const yTicks: YTick[] = useMemo(
+    () => [0, 0.5, 1].map((f) => ({ ratio: f, label: tick(max * f) })),
+    [max, tick]
+  )
+
+  return <AreaTrendSvg points={points} yTicks={yTicks} height={height} />
+}
+
+/** Exact-money area chart driven by Cents (bigint) values. */
+export function MoneyTrend({
+  data,
+  height = 180,
+}: {
+  data: MoneyPoint[]
+  height?: number
+}) {
+  const maxCents = useMemo(() => {
+    const zero = BigInt(0)
+    let highest = zero
+    for (const d of data) {
+      if (d.cents > highest) highest = d.cents
+    }
+    return niceMaxCents(highest)
+  }, [data])
+
+  const points: PlotPoint[] = useMemo(
+    () =>
+      data.map((d) => ({
+        label: d.label,
+        ratio: centsPlotRatio(d.cents, maxCents),
+        formattedValue: formatRs(d.cents),
+        secondary: d.secondary,
+      })),
+    [data, maxCents]
+  )
+
+  const yTicks: YTick[] = useMemo(
+    () => [
+      { ratio: 0, label: fmtCompactRs(BigInt(0)) },
+      { ratio: 0.5, label: fmtCompactRs(maxCents / BigInt(2)) },
+      { ratio: 1, label: fmtCompactRs(maxCents) },
+    ],
+    [maxCents]
+  )
+
+  return <AreaTrendSvg points={points} yTicks={yTicks} height={height} />
 }
 
 // ─── Horizontal bars (categorical) ────────────────────────────────────────────
