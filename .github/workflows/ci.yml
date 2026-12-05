@@ -1,0 +1,28 @@
+# Runs `npm run check` (tests, lint, typecheck). No secrets and no database.
+#
+# Switched off until the owner hosts the repository (AGENTS.md D20, F16): it only
+# runs when started by hand. To switch it on, uncomment `push` and `pull_request`.
+name: CI
+
+on:
+  workflow_dispatch:
+  # push:
+  #   branches: [main]
+  # pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # A fresh clone has no generated route types; without them tsc fails.
+      - run: npx next typegen
+      - run: npm run check
