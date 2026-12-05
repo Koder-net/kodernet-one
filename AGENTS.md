@@ -412,6 +412,9 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | F17 | Update `README.md` for Kodernet One: routes, environment, setup, workflow. | F8 | — | README matches the code. Old license-server text stays only where it is still true. |
 | F18 | Pure modules, written fresh: `lib/money.ts` (5.1), `lib/catalog/price-import.ts` (imports the sheet tabs, reports issues, writes nothing), `db/catalog.sql`, and `.env.example` with the variables in Section 3. Each module has a test file under `tests/`. | — | — | `npm test` passes. Each parse rule in Section 12 has a test. |
 | F19 | Port the license-server app into this repo: `app/api/*` (including the six POS endpoints), `app/(admin)/*`, `components/`, `proxy.ts`, and `lib/auth.ts`, `lib/db.ts`, `lib/audit.ts`, `lib/format.ts`, `lib/http.ts`, `lib/keygen.ts`. Source: pos-license-server at `645fd12`. Keep its raw SQL. Its database calls go through the `sql` tag in `lib/db.ts` (5.2). | F18 | — | `npm run build` passes after the F7 checks. All six POS paths exist with the same fields and status codes. No secret appears in code. The source commit is recorded in your ledger row. Do not fix F11 or F12 inside F19. |
+| F20 | Make the ported fleet admin follow 5.1 for money: the admin queries cast revenue `NUMERIC` to `::float`, and `fmtMoney` in `lib/format.ts` uses `parseFloat`. | F19 | — | Revenue is read with `fromDbNumeric` and shown with `formatRs`. Charts still render. |
+| F21 | The login page sends the user to whatever the `next` URL parameter holds. Accept only paths inside this app. | F19 | — | A `next` value that points to another site goes to `/`. The check has a unit test. |
+| F22 | `/api/register` sends each installation's IP address to `ip-api.com` over plain HTTP to find its country and city. Apply the owner's answer to Q11. | F19 | Q11 | The lookup does what Q11 says. L1 still passes. |
 
 ### Phase 2: licensing and fleet merge
 
@@ -473,6 +476,7 @@ README.md            app readme (F17)
 proxy.ts             redirects browsers away from admin pages; not security (F19)
 app/                 (or src/app/, see 5.6)
   (admin)/           admin pages: fleet, installations, licences, logs, commands (F19, F15)
+  login/             admin sign-in page (F19)
   api/
     register, activate, validate, heartbeat, logs, commands/ack   POS-facing, frozen (5.3)
     admin/*, keys/*, installations, setup                         admin-facing, call isAuthorized
@@ -510,6 +514,7 @@ Open:
 |---|---|---|---|---|
 | Q1 | Google Sheets access: a service account (recommended), or the owner's own Google login? | F13 | 2026-12-05 | — |
 | Q2 | Lint and typecheck baseline: fix errors in the existing code as part of F7, or as separate tasks? | F7 | 2026-12-05 | — |
+| Q11 | `/api/register` (ported from the license server) sends each customer machine's IP address to `ip-api.com` over unencrypted HTTP. Keep it, replace it, or remove it? IP addresses are personal data (5.8). | F22 | 2026-12-05 | — |
 
 Answered:
 
@@ -529,7 +534,8 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | ID | Status | Agent | Updated (UTC) | Files | Verified | Notes |
 |---|---|---|---|---|---|---|
 | Step 0 | ready | claude-code-2026-12-05-a | 2026-12-05 09:42 | `package.json`, `package-lock.json`, `tsconfig.json`, `.gitignore`, `AGENTS.md` | `npm audit`: 0 vulnerabilities before and after install. `npm test` (0 tests), `npm run lint`, `npx tsc --noEmit`: exit 0. | Installed `pg` 8.23.1 and `@types/pg` 8.23.1 (Q7). Added `allowImportingTsExtensions`, `test` and `check` scripts, `!.env.example`. Committed on `main` in `ba81986`. |
-| F18 | ready | claude-code-2026-12-05-a | 2026-12-05 09:53 | `lib/money.ts`, `lib/catalog/price-import.ts`, `db/catalog.sql`, `.env.example`, `tests/*.test.ts` (4), `tests/fixtures/*.csv` (2), `AGENTS.md` | `npm run check` (25 tests, lint, tsc) and `npm run build`: exit 0. `db/catalog.sql` not run against PostgreSQL (F6 does that). | Used proposed D9 (`applyMarkup`, applied nowhere). Fixtures follow the live sheet read on 2026-12-05, notes shortened. No new dependency. Moved into the main folder (Q9). Committed on `main` with owner approval, not pushed by the agent. Also rewrote 6.2 and 6.4 as the owner asked. |
+| F18 | done | claude-code-2026-12-05-a | 2026-12-05 10:04 | `lib/money.ts`, `lib/catalog/price-import.ts`, `db/catalog.sql`, `.env.example`, `tests/*.test.ts` (4), `tests/fixtures/*.csv` (2), `AGENTS.md` | `npm run check` (25 tests, lint, tsc) and `npm run build`: exit 0. `db/catalog.sql` not run against PostgreSQL (F6 does that). | Used proposed D9 (`applyMarkup`, applied nowhere). Fixtures follow the live sheet read on 2026-12-05, notes shortened. No new dependency. Moved into the main folder (Q9). Committed on `main` with owner approval, not pushed by the agent. Also rewrote 6.2 and 6.4 as the owner asked. Marked `done` at the owner's request. |
+| F19 | ready | claude-code-2026-12-05-a | 2026-12-05 10:09 | `app/api/*`, `app/(admin)/*`, `app/login/`, `app/layout.tsx` (title), `app/page.tsx` (removed, stock page), `components/`, `proxy.ts`, `lib/{auth,db,audit,format,http,keygen}.ts`, `tests/db.test.ts`, `AGENTS.md` | `npm run build`: exit 0. `npm test` (28 tests), `npx tsc --noEmit`: exit 0. `npm run lint`: 0 errors, 1 warning (`components/ui.tsx`). Smoke test of the built app: 58 checks passed. POS handlers differ from the source only in imports and database plumbing. No endpoint was run against a database. The F7 part of "Done when" has not run. | Source: pos-license-server `645fd12`. `getDb()` (Neon) replaced by `sql` (pg). Changed beyond the move: `safeEqual` compares SHA-256 digests (5.4); `Suspense` added in `Shell.tsx` and the installation page (`cacheComponents`). F11 and F12 not fixed. No new dependency. `next dev` re-added its upgrade block to this file. Not committed. |
 
 ### 11.2 Archive
 
@@ -540,7 +546,10 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 Agents add lessons here. Keep each one to a few lines, and say where you found it.
 
 - Work only in `D:\KODERNET\kodernet-one` on `main`. Do not create git worktrees, other folders or branches (Q9, 6.2).
-- The license-server code has never been built with dependencies. Expect errors on the first real run (F7).
+- The ported license-server code first built in F19. The only build errors came from `cacheComponents`: a client component that reads `params` or `usePathname` needs a `Suspense` boundary. Typecheck passed.
+- The app needs `DATABASE_CA_CERT` and `ADMIN_SECRET` in `.env.local`. A `ca.pem` file is not read. Without the first, every database call fails; without the second, sign-in fails. Found in F19.
+- The pool in `lib/db.ts` (5.2) has no `error` listener, so a dropped idle connection can stop the Node process. Consider adding one in F6. Found in F19.
+- The in-app browser preview reads `D:\KODERNET\.claude\launch.json`, not a file inside this repository (F19).
 - On a fresh clone, `tsc` fails with `Cannot find name 'LayoutProps'` until Next.js has generated its types. Run `npx next typegen` before `npm run check`. CI needs this step too (F16). Found in F18.
 - A catalog item's `code` comes from its name, plus the condition for hardware. Renaming an item in the sheet therefore looks like a new item. Handle that in the import (F14). Found in F18.
 - `npm test` prints `MODULE_TYPELESS_PACKAGE_JSON` warnings because `package.json` has no `type`. Tests still run and pass (F18).
@@ -561,3 +570,11 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - Hardware condition is `Brand New` or `Used`. Map `Brand New` to `new`.
 - Trim cell text before matching. The Pro Online feature `Whatsapp integrated ` has a trailing space.
 - The Pro Online feature text "receive delivery updates any more" is probably a typo in customer-facing copy (plan §3). Confirm with the owner before reusing it.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
