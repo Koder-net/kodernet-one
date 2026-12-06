@@ -4,13 +4,17 @@ Kodernet's own business platform: the licence server and fleet admin for Koderne
 the price catalog, and the first parts of quotations, hardware, invoices and finance.
 
 Built with Next.js 16, TypeScript and raw SQL (`pg`) to PostgreSQL on Aiven.
-It runs on the owner's computer for now; it is not hosted yet.
+Hosted on Vercel at `https://kodernetone.vercel.app`, moving to `one.kodernet.com` later.
+
+**The database is live.** It holds real customer licences and installations, moved over
+from the old licence server on 2026-12-06. Never write test rows into it: run a handler
+inside a transaction and roll it back.
 
 `AGENTS.md` holds the rules, decisions, task list and work history. Read it before changing anything.
 
 ## Setup
 
-You need Node.js 22.18 or newer, npm, Git, an Aiven PostgreSQL **development** database
+You need Node.js 22.18 or newer, npm, Git, the Aiven PostgreSQL connection string
 and its CA certificate.
 
 ```bash
@@ -35,11 +39,14 @@ Set these in `.env.local`, which is never committed.
 
 | Variable | Used for |
 |---|---|
-| `DATABASE_URL` | The development database. Leave out any `sslmode=` parameter. |
+| `DATABASE_URL` | The `kodernetone` database. Leave out any `sslmode=` parameter. Live data. |
 | `DATABASE_CA_CERT` | The Aiven CA certificate, PEM text on one line with `\n` for line breaks. |
 | `ADMIN_SECRET` | Break-glass sign in, the `x-admin-secret` header, and signing sessions. Changing it signs everyone out. |
 | `GOOGLE_SHEETS_SPREADSHEET_ID` | The price sheet. |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | The service account key file's JSON itself, on one line in single quotes. Not a path. |
+| `LICENSE_SIGNING_PRIVATE_KEY` | Ed25519 key that signs licence and offline unlock tokens. Its public half (`kid` `kn-2026-01`) is built into POS builds. |
+| `POS_SERVER_URL` | Optional. An HTTPS origin the server hands back to POS installations as `server_url`, so its address can change without a new POS build. |
+| `LEGACY_DATABASE_URL` | Only for the one-time data move. The old licence server's database, read only. Unset it afterwards. |
 
 For the price import, the Google Sheets API must be enabled for the service account's
 Google Cloud project, and the account's `client_email` must be able to view the sheet.
@@ -64,8 +71,7 @@ Google Cloud project, and the account's `client_email` must be able to view the 
 | `/logs`, `/commands` | Remote logs and queued commands |
 | `/staff` | Staff accounts |
 
-Suppliers, invoices, expenses and accounts have API routes but no pages yet.
-Quotations have tables and an issue function only.
+`/suppliers`, `/purchases`, `/quotations`, `/invoices`, `/expenses` and `/accounts` exist too.
 
 ## API
 
@@ -75,6 +81,10 @@ Installed desktop POS builds call these without signing in. Their paths, fields 
 codes must not change (AGENTS.md 5.3); `tests/contract.test.ts` checks them against the old server.
 
 `POST /api/register`, `/api/activate`, `/api/validate`, `/api/heartbeat`, `/api/logs`, `/api/commands/ack`
+
+Fields may be added, never removed. `/api/activate` and `/api/validate` also return
+`edition`, `features`, `locked_capabilities`, `schedule` and a signed `token`; validate and
+heartbeat return `server_url` when `POS_SERVER_URL` is set. Older POS builds ignore all of these.
 
 ### Admin endpoints
 
@@ -96,6 +106,7 @@ Money is sent and returned as text, such as `"15000.00"`; dates as `YYYY-MM-DD`.
 | `/api/admin/staff`, `/api/admin/staff/[id]` | GET, POST; PATCH | Accounts; disable or reset sign in |
 | `/api/admin/catalog` | GET | Items and price history (`?item=<id>`) |
 | `/api/admin/catalog/import` | POST | Dry run of the sheet import; `{ "commit": true }` writes |
+| `/api/admin/legacy-import` | POST | Dry run of the move from the old licence server; `{ "commit": true }` writes. Re-runnable; needs `LEGACY_DATABASE_URL` |
 | `/api/admin/suppliers` | GET, POST | Suppliers |
 | `/api/admin/suppliers/prices` | GET (`?item=<id>`), POST | What a supplier charges, by date: `{ supplierId, itemId, price, pricedOn }` |
 | `/api/admin/invoices`, `/api/admin/invoices/[id]` | GET, POST; GET | `{ customerName, lines: [{ description, unitPrice, quantity }] }` |

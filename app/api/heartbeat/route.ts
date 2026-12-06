@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { ok, fail, preflight, clientIp } from '@/lib/http.ts'
+import { serverAddressField } from '@/lib/licensing/server-address.ts'
 
 export async function OPTIONS() {
   return preflight()
@@ -228,5 +229,8 @@ export async function POST(req: NextRequest) {
     locked: lockRows[0]?.is_locked ?? false,
     lock_reason: lockRows[0]?.lock_reason ?? null,
     commands,
+    // Additive, and only when POS_SERVER_URL is set: tells the POS where to
+    // call from now on, so moving to one.kodernet.com needs no new build (D33).
+    ...serverAddressField(process.env),
   })
 }

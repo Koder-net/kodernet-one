@@ -3,6 +3,7 @@ import { sql } from '@/lib/db.ts'
 import { toScheduledCharges } from '@/lib/db/license-charges.ts'
 import { hashLicenseKey, normalizeLicenseKey } from '@/lib/keygen.ts'
 import { buildLicenceSummary } from '@/lib/licensing/issue.ts'
+import { serverAddressField } from '@/lib/licensing/server-address.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -35,14 +36,18 @@ export async function POST(req: NextRequest) {
     LIMIT 1
   `
 
+  // Every answer carries the address, so even a POS whose licence is expired or
+  // refused still learns where to call next time (D33).
+  const address = serverAddressField(process.env)
+
   if (rows.length === 0) {
-    return NextResponse.json({ valid: false, error: 'Invalid license key' }, { headers: CORS })
+    return NextResponse.json({ valid: false, error: 'Invalid license key', ...address }, { headers: CORS })
   }
 
   const license = rows[0]
 
   if (!license.is_active) {
-    return NextResponse.json({ valid: false, error: 'License has been deactivated' }, { headers: CORS })
+    return NextResponse.json({ valid: false, error: 'License has been deactivated', ...address }, { headers: CORS })
   }
 
   if (license.machine_id !== machine_id) {
@@ -55,7 +60,7 @@ export async function POST(req: NextRequest) {
       await sql`UPDATE licenses SET machine_id = ${machine_id} WHERE key = ${license.key} AND machine_id = ${legacy_machine_id}`
       license.machine_id = machine_id
     } else {
-      return NextResponse.json({ valid: false, error: 'License is registered to a different machine' }, { headers: CORS })
+      return NextResponse.json({ valid: false, error: 'License is registered to a different machine', ...address }, { headers: CORS })
     }
   }
 
@@ -103,6 +108,7 @@ export async function POST(req: NextRequest) {
       type: license.type,
       expires_at: license.expires_at,
       ...expiredExtra,
+      ...address,
     }, { headers: CORS })
   }
 
@@ -120,6 +126,7 @@ export async function POST(req: NextRequest) {
       expires_at: license.expires_at ?? null,
       locked: inst?.is_locked ?? false,
       lock_reason: inst?.lock_reason ?? null,
+      ...address,
     }, { headers: CORS })
   }
 
@@ -151,5 +158,6 @@ export async function POST(req: NextRequest) {
     locked_capabilities: summary.lockedCapabilities,
     schedule: summary.schedule,
     token: summary.token,
+    ...address,
   }, { headers: CORS })
 }
