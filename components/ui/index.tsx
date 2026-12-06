@@ -275,6 +275,12 @@ export function Modal({
 }) {
   const id = useId()
   const boxRef = useRef<HTMLDivElement>(null)
+  // Callers pass a new inline onClose each render. Keep it in a ref so the effect below
+  // runs only when `open` changes; otherwise every keystroke would refocus the first field.
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  })
 
   useEffect(() => {
     if (!open) return
@@ -283,7 +289,7 @@ export function Modal({
     const first = boxRef.current?.querySelector<HTMLElement>('input,select,textarea')
     ;(first ?? boxRef.current)?.focus()
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') onCloseRef.current()
       if (e.key !== 'Tab' || !boxRef.current) return
       const els = [
         ...boxRef.current.querySelectorAll<HTMLElement>(
@@ -309,7 +315,7 @@ export function Modal({
       document.body.style.overflow = overflow
       prev?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
 
   return (
     <AnimatePresence>
