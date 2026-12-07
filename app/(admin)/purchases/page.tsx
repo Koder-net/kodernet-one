@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { usePolling } from '@/components/hooks'
-import { CheckCircle2, Clock3, Layers, Package, PackageCheck, Plus, Trash2 } from 'lucide-react'
+import { CheckCircle2, Clock3, Layers, Package, PackageCheck, Plus } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -32,21 +32,9 @@ import { fmtColombo, fmtDate, fmtMoney } from '@/lib/format.ts'
 import { colomboDate } from '@/lib/input.ts'
 import { formatRs, fromDbNumeric } from '@/lib/money.ts'
 import type { PoStatus } from '@/lib/hardware/purchase-order.ts'
+import { type CatalogItemOption } from '@/components/CatalogTilePicker'
 import { ProductThumb } from '@/components/ProductThumb'
-
-interface SupplierOption {
-  id: string
-  name: string
-}
-
-interface CatalogItemOption {
-  id: string
-  code: string
-  kind: 'software' | 'hardware'
-  name: string
-  item_condition: 'new' | 'used' | null
-  price: string
-}
+import { PurchaseOrderBuilder, type PurchaseOrderPayload, type SupplierOption } from './builder'
 
 interface PurchaseOrderRow {
   id: string
@@ -131,168 +119,6 @@ const PO_BADGE: Record<PoStatus, { label: string; style: string }> = {
   partial: { label: 'Partial', style: 'bg-warn/15 text-warn ring-1 ring-inset ring-warn/30' },
   received: { label: 'Received', style: 'bg-good/15 text-good ring-1 ring-inset ring-good/30' },
   cancelled: { label: 'Cancelled', style: 'bg-surface-2 text-muted-foreground ring-1 ring-inset ring-border' },
-}
-
-interface PoDraftLine {
-  key: number
-  itemId: string
-  orderedQty: string
-  unitCost: string
-}
-
-function CreatePoModal({
-  suppliers,
-  hardwareItems,
-  onClose,
-  onCreated,
-}: {
-  suppliers: SupplierOption[]
-  hardwareItems: CatalogItemOption[]
-  onClose: () => void
-  onCreated: () => void
-}) {
-  const [supplierId, setSupplierId] = useState(suppliers[0]?.id ?? '')
-  const [orderedOn, setOrderedOn] = useState(colomboDate(new Date()))
-  const [notes, setNotes] = useState('')
-  const [nextKey, setNextKey] = useState(10)
-  const [lines, setLines] = useState<PoDraftLine[]>([
-    { key: 1, itemId: hardwareItems[0]?.id ?? '', orderedQty: '1', unitCost: '' },
-  ])
-  const [busy, setBusy] = useState(false)
-  const [errMsg, setErrMsg] = useState('')
-
-  function addLine() {
-    setLines((prev) => [...prev, { key: nextKey, itemId: hardwareItems[0]?.id ?? '', orderedQty: '1', unitCost: '' }])
-    setNextKey((k) => k + 1)
-  }
-
-  function updateLine(key: number, patch: Partial<PoDraftLine>) {
-    setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)))
-  }
-
-  async function submitPo() {
-    setBusy(true)
-    setErrMsg('')
-    try {
-      const payloadLines = lines.map((l) => ({
-        itemId: l.itemId,
-        orderedQty: Number.parseInt(l.orderedQty, 10),
-        unitCost: l.unitCost,
-      }))
-      await adminFetch('/api/admin/purchase-orders', {
-        method: 'POST',
-        body: JSON.stringify({ supplierId, orderedOn, notes: notes.trim() || undefined, lines: payloadLines }),
-      })
-      onCreated()
-    } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : 'Failed to create purchase order')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Modal open onClose={onClose} title="New purchase order" width="max-w-2xl">
-      <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Supplier">
-            <Select value={supplierId} onChange={setSupplierId}>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Order date (Sri Lanka)">
-            <Input type="date" value={orderedOn} onChange={setOrderedOn} />
-          </Field>
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Hardware items</p>
-            <Button size="sm" variant="secondary" icon={Plus} onClick={addLine} disabled={hardwareItems.length === 0}>
-              Add line
-            </Button>
-          </div>
-          {lines.map((line) => {
-            const selectedItem = hardwareItems.find((item) => item.id === line.itemId)
-            return (
-              <div key={line.key} className="grid gap-2.5 rounded-2xl bg-surface p-3 sm:grid-cols-12 sm:items-end">
-                <div className="sm:col-span-6">
-                  <div className="flex items-end gap-2.5">
-                    {selectedItem && <ProductThumb name={selectedItem.name} kind="hardware" size="sm" />}
-                    <Field label="Item" className="min-w-0 flex-1">
-                      <Select value={line.itemId} onChange={(v) => updateLine(line.key, { itemId: v })}>
-                        {hardwareItems.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.item_condition ? `${item.name} (${item.item_condition})` : item.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5 sm:contents">
-                  <div className="sm:col-span-2">
-                    <Field label="Qty">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={100000}
-                        value={line.orderedQty}
-                        onChange={(v) => updateLine(line.key, { orderedQty: v })}
-                      />
-                    </Field>
-                  </div>
-                  <div className="sm:col-span-3">
-                    <Field label="Unit cost (Rs.)">
-                      <Input
-                        value={line.unitCost}
-                        onChange={(v) => updateLine(line.key, { unitCost: v })}
-                        placeholder="9,500.00"
-                      />
-                    </Field>
-                  </div>
-                </div>
-                <div className="flex justify-end sm:col-span-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={Trash2}
-                    disabled={lines.length === 1}
-                    onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
-                  >
-                    <span className="sr-only">Remove line</span>
-                  </Button>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-
-        <Field label="Notes (optional)">
-          <Input value={notes} onChange={setNotes} placeholder="Supplier ref or delivery note" />
-        </Field>
-
-        {errMsg && (
-          <p role="alert" className="text-xs font-medium text-bad">
-            {errMsg}
-          </p>
-        )}
-
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button onClick={() => void submitPo()} disabled={busy || !supplierId || hardwareItems.length === 0}>
-            {busy ? 'Creating…' : 'Create PO'}
-          </Button>
-        </div>
-      </div>
-    </Modal>
-  )
 }
 
 function PoDetailAndReceiveModal({
@@ -652,6 +478,7 @@ export default function PurchasesPage() {
   const [filter, setFilter] = useState<'all' | PoStatus>('all')
   const [search, setSearch] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
+  const [createBusy, setCreateBusy] = useState(false)
   const [issueOpen, setIssueOpen] = useState(false)
   const [selectedPoId, setSelectedPoId] = useState<string | null>(null)
   const [toast, say] = useToast()
@@ -697,8 +524,41 @@ export default function PurchasesPage() {
     ]
   }
 
+  async function submitNewPo(payload: PurchaseOrderPayload) {
+    setCreateBusy(true)
+    try {
+      await adminFetch('/api/admin/purchase-orders', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      setCreateOpen(false)
+      say('Purchase order created')
+      poRes.reload()
+      stockRes.reload()
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'Failed to create purchase order')
+    } finally {
+      setCreateBusy(false)
+    }
+  }
+
   if (poRes.loading && !poRes.data) return <Spinner />
   if (poRes.error && !poRes.data) return <ErrorState message={poRes.error} onRetry={poRes.reload} />
+
+  if (createOpen) {
+    return (
+      <>
+        <PurchaseOrderBuilder
+          suppliers={suppliers}
+          hardwareItems={hardwareItems}
+          busy={createBusy}
+          onClose={() => setCreateOpen(false)}
+          onSubmit={submitNewPo}
+        />
+        <Toast toast={toast} />
+      </>
+    )
+  }
 
   return (
     <Page>
@@ -1007,20 +867,6 @@ export default function PurchasesPage() {
           </>
         )}
       </Card>
-
-      {createOpen && (
-        <CreatePoModal
-          suppliers={suppliers}
-          hardwareItems={hardwareItems}
-          onClose={() => setCreateOpen(false)}
-          onCreated={() => {
-            setCreateOpen(false)
-            say('Purchase order created')
-            poRes.reload()
-            stockRes.reload()
-          }}
-        />
-      )}
 
       {issueOpen && (
         <StockIssueModal

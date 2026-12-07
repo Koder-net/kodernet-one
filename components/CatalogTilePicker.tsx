@@ -81,11 +81,15 @@ export function CatalogTilePicker({
   catalog,
   countOf,
   onAdd,
+  showKindFilter = true,
+  emptyMessage = 'The catalog has no items yet. Import prices in Catalog first.',
 }: {
   id: string
   catalog: CatalogItemOption[]
   countOf: (itemId: string) => number
   onAdd: (item: CatalogItemOption) => void
+  showKindFilter?: boolean
+  emptyMessage?: string
 }) {
   const [search, setSearch] = useState('')
   const [kind, setKind] = useState<KindFilter>('all')
@@ -99,21 +103,23 @@ export function CatalogTilePicker({
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2.5">
         <SearchInput value={search} onChange={setSearch} placeholder="Search items…" className="min-w-[200px] flex-1" />
-        <Segmented
-          id={id}
-          label="Show items"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { id: 'all', label: 'All' },
-            { id: 'software', label: 'Software' },
-            { id: 'hardware', label: 'Hardware' },
-          ]}
-        />
+        {showKindFilter && (
+          <Segmented
+            id={id}
+            label="Show items"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { id: 'all', label: 'All' },
+              { id: 'software', label: 'Software' },
+              { id: 'hardware', label: 'Hardware' },
+            ]}
+          />
+        )}
       </div>
 
       {catalog.length === 0 ? (
-        <EmptyState icon={Package}>The catalog has no items yet. Import prices in Catalog first.</EmptyState>
+        <EmptyState icon={Package}>{emptyMessage}</EmptyState>
       ) : shown.length === 0 ? (
         <EmptyState icon={Package}>No items match this search.</EmptyState>
       ) : (
