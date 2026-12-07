@@ -27,14 +27,14 @@ export function ProductThumb({
   className = '',
 }: {
   name: string
-  kind?: 'software' | 'hardware' | null
+  kind?: 'software' | 'hardware' | 'package' | null
   size?: ProductThumbSize
   hideIfMissing?: boolean
   /** Set true only when no visible product title sits beside the thumbnail. */
   descriptiveAlt?: boolean
   className?: string
 }) {
-  const src = matchProductImage(name, { kind })
+  const src = matchProductImage(name, { kind: kind === 'package' ? null : kind })
 
   if (!src) {
     if (hideIfMissing) return null

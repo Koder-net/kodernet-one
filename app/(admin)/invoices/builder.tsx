@@ -28,7 +28,7 @@ export interface InvoiceBuilderPayload {
 interface InvoiceCartLine {
   key: string
   itemId: string | null
-  kind: 'software' | 'hardware' | null
+  kind: 'software' | 'hardware' | 'package' | null
   description: string
   unitPrice: string
   quantity: string

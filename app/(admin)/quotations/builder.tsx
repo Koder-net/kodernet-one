@@ -13,7 +13,7 @@ import {
 import { ProductThumb } from '@/components/ProductThumb'
 import { fmtMoney } from '@/lib/format.ts'
 import { colomboDate } from '@/lib/input.ts'
-import { formatRs, fromDbNumeric } from '@/lib/money.ts'
+import { formatRs, fromDbNumeric, toDbNumeric } from '@/lib/money.ts'
 import {
   calculateQuote,
   parseOptionalAmount,
@@ -180,6 +180,40 @@ export function QuotationBuilder({
   }
 
   function add(itemId: string) {
+    const picked = itemById.get(itemId)
+    if (picked?.kind === 'package' && picked.packageItems && picked.packageItems.length > 0) {
+      let nextLines = [...lines]
+      let retailCents = BigInt(0)
+      for (const sub of picked.packageItems) {
+        const subItem = itemById.get(sub.itemId)
+        if (!subItem) continue
+        retailCents += fromDbNumeric(subItem.price) * BigInt(sub.quantity)
+        const existing = nextLines.find((line) => line.itemId === sub.itemId)
+        if (existing) {
+          nextLines = nextLines.map((line) =>
+            line.key === existing.key
+              ? { ...line, quantity: String((Number(line.quantity) || 0) + sub.quantity) }
+              : line,
+          )
+        } else {
+          nextLines.push({
+            key: sub.itemId,
+            itemId: sub.itemId,
+            quantity: String(sub.quantity),
+            discountKind: 'none',
+            discountValue: '',
+          })
+        }
+      }
+      const pkgCents = fromDbNumeric(picked.price)
+      if (retailCents > pkgCents && discountKind === 'fixed') {
+        const currentDisc = parseOptionalAmount(discountValue, 'Discount')
+        const baseDisc = currentDisc.ok ? currentDisc.value : BigInt(0)
+        setDiscountValue(toDbNumeric(baseDisc + (retailCents - pkgCents)))
+      }
+      change(nextLines)
+      return
+    }
     const existing = lines.find((line) => line.itemId === itemId)
     if (existing) return step(existing.key, 1)
     change([...lines, { key: itemId, itemId, quantity: '1', discountKind: 'none', discountValue: '' }])

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
-import { sql } from '@/lib/db.ts'
+import { getPool, sql } from '@/lib/db.ts'
 import { isAuthorized } from '@/lib/auth.ts'
+import { listCatalogWithPackages } from '@/lib/db/catalog-packages.ts'
 import { ok, unauthorized, preflight } from '@/lib/http.ts'
 
 export async function OPTIONS() {
@@ -34,11 +35,7 @@ export async function GET(req: NextRequest) {
       `
   if (itemId) return ok({ history })
 
-  const items = await sql`
-    SELECT id, code, kind, name, item_condition, description, price, updated_at
-    FROM catalog_items
-    ORDER BY kind DESC, name
-  `
+  const items = await listCatalogWithPackages(getPool())
   const [lastRun] = await sql`
     SELECT id, items_seen, items_added, prices_changed, issues, created_at
     FROM catalog_import_runs

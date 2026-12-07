@@ -302,6 +302,40 @@ CREATE INDEX IF NOT EXISTS catalog_price_history_item_idx
 `,
   },
   {
+    id: "catalog-05-packages",
+    sql: `
+CREATE TABLE IF NOT EXISTS catalog_packages (
+  id          TEXT          PRIMARY KEY,
+  code        TEXT          NOT NULL UNIQUE,
+  name        TEXT          NOT NULL,
+  description TEXT          NOT NULL DEFAULT '',
+  price       NUMERIC(14,2) NOT NULL CHECK (price > 0),
+  created_by  TEXT          NOT NULL,
+  created_at  TIMESTAMPTZ   NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ   NOT NULL DEFAULT now()
+)
+`,
+  },
+  {
+    id: "catalog-06-package-items",
+    sql: `
+CREATE TABLE IF NOT EXISTS catalog_package_items (
+  id         TEXT    PRIMARY KEY,
+  package_id TEXT    NOT NULL REFERENCES catalog_packages (id),
+  item_id    TEXT    NOT NULL REFERENCES catalog_items (id),
+  quantity   INTEGER NOT NULL CHECK (quantity > 0),
+  UNIQUE (package_id, item_id)
+)
+`,
+  },
+  {
+    id: "catalog-07-package-items-idx",
+    sql: `
+CREATE INDEX IF NOT EXISTS catalog_package_items_pkg_idx
+  ON catalog_package_items (package_id)
+`,
+  },
+  {
     id: "staff-01-users",
     sql: `
 CREATE TABLE IF NOT EXISTS staff_users (

@@ -1,25 +1,41 @@
 'use client'
 
 import { useState } from 'react'
-import { ArrowDown, Package } from 'lucide-react'
+import { ArrowDown, Layers, Package } from 'lucide-react'
 import { Button, EmptyState, SearchInput, Segmented } from '@/components/ui'
 import { ProductThumb } from '@/components/ProductThumb'
 import { fmtMoney } from '@/lib/format.ts'
 
+export interface CatalogPackageItemOption {
+  itemId: string
+  name: string
+  kind: 'software' | 'hardware'
+  itemCondition: 'new' | 'used' | null
+  quantity: number
+  unitPrice: string
+}
+
 export interface CatalogItemOption {
   id: string
   code: string
-  kind: 'software' | 'hardware'
+  kind: 'software' | 'hardware' | 'package'
   name: string
   item_condition: 'new' | 'used' | null
+  description?: string
   price: string
+  packageItems?: CatalogPackageItemOption[]
 }
 
-type KindFilter = 'all' | 'software' | 'hardware'
+type KindFilter = 'all' | 'software' | 'hardware' | 'package'
 
-const KIND_LABEL = { software: 'Software', hardware: 'Hardware' } as const
+const KIND_LABEL = {
+  package: 'Packages',
+  software: 'Software',
+  hardware: 'Hardware',
+} as const
 
 function ItemTile({ item, count, onAdd }: { item: CatalogItemOption; count: number; onAdd: () => void }) {
+  const pkgHardware = (item.packageItems ?? []).filter((sub) => sub.kind === 'hardware').slice(0, 2)
   return (
     <button
       type="button"
@@ -29,8 +45,27 @@ function ItemTile({ item, count, onAdd }: { item: CatalogItemOption; count: numb
         count ? 'ring-2 ring-accent' : 'ring-1 ring-border hover:ring-accent'
       }`}
     >
-      <ProductThumb name={item.name} kind={item.kind} size="tile" hideIfMissing className="mb-2.5" />
+      {item.kind === 'package' ? (
+        <div className="mb-2 flex items-center gap-1.5">
+          {pkgHardware.length > 0 ? (
+            pkgHardware.map((sub) => (
+              <ProductThumb key={sub.itemId} name={sub.name} kind={sub.kind} size="xs" hideIfMissing />
+            ))
+          ) : (
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent-soft text-accent">
+              <Layers className="h-4 w-4" aria-hidden="true" />
+            </span>
+          )}
+        </div>
+      ) : (
+        <ProductThumb name={item.name} kind={item.kind} size="tile" hideIfMissing className="mb-2.5" />
+      )}
       <span className="pr-6 text-[13px] font-medium leading-snug text-foreground">{item.name}</span>
+      {item.kind === 'package' && item.packageItems && item.packageItems.length > 0 && (
+        <span className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+          {item.packageItems.map((sub) => `${sub.quantity}× ${sub.name}`).join(', ')}
+        </span>
+      )}
       {item.item_condition === 'used' && <span className="mt-1 text-[11px] font-semibold text-warn">Used</span>}
       <span className="mt-auto pt-2 text-sm font-semibold tabular-nums text-foreground">{fmtMoney(item.price)}</span>
       {count > 0 && (
@@ -94,6 +129,7 @@ export function CatalogTilePicker({
   const [search, setSearch] = useState('')
   const [kind, setKind] = useState<KindFilter>('all')
 
+  const hasPackages = catalog.some((item) => item.kind === 'package')
   const query = search.trim().toLowerCase()
   const shown = catalog.filter(
     (item) => (kind === 'all' || item.kind === kind) && (!query || item.name.toLowerCase().includes(query)),
@@ -111,6 +147,7 @@ export function CatalogTilePicker({
             onChange={setKind}
             options={[
               { id: 'all', label: 'All' },
+              ...(hasPackages ? [{ id: 'package' as const, label: 'Packages' }] : []),
               { id: 'software', label: 'Software' },
               { id: 'hardware', label: 'Hardware' },
             ]}
@@ -123,7 +160,7 @@ export function CatalogTilePicker({
       ) : shown.length === 0 ? (
         <EmptyState icon={Package}>No items match this search.</EmptyState>
       ) : (
-        (['software', 'hardware'] as const).map((group) => {
+        (['package', 'software', 'hardware'] as const).map((group) => {
           const items = shown.filter((item) => item.kind === group)
           if (items.length === 0) return null
           return (
