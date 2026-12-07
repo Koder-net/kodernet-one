@@ -43,7 +43,13 @@ export interface PriceListPdfOptions {
   compress?: boolean;
 }
 
-function imageFormatForPath(imgPath: string): "WEBP" | "PNG" | "JPEG" {
+function detectImageFormat(bytes: Uint8Array, imgPath: string): "WEBP" | "PNG" | "JPEG" {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "JPEG";
+  }
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "PNG";
+  }
   const lower = imgPath.toLowerCase();
   if (lower.endsWith(".png")) return "PNG";
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "JPEG";
@@ -183,7 +189,7 @@ export function renderPriceListPdfBytes(options: PriceListPdfOptions): Uint8Arra
         for (const img of pkgImages) {
           doc.setFillColor(244, 246, 244);
           doc.roundedRect(ix, cy, 12, 12, 1.5, 1.5, "F");
-          doc.addImage(img.bytes, imageFormatForPath(img.path), ix + 0.8, cy + 0.8, 10.4, 10.4, img.path, "FAST");
+          doc.addImage(img.bytes, detectImageFormat(img.bytes, img.path), ix + 0.8, cy + 0.8, 10.4, 10.4, img.path, "FAST");
           ix += 14;
         }
       }
@@ -261,7 +267,7 @@ export function renderPriceListPdfBytes(options: PriceListPdfOptions): Uint8Arra
       if (imgPath && imgBytes) {
         doc.addImage(
           imgBytes,
-          imageFormatForPath(imgPath),
+          detectImageFormat(imgBytes, imgPath),
           LEFT + 1,
           y + 2,
           thumbSize - 2,

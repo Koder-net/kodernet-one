@@ -43,6 +43,7 @@ import { fmtColombo, fmtMoney } from '@/lib/format.ts'
 import { formatRs, fromDbNumeric, toDbNumeric } from '@/lib/money.ts'
 import { computePackageRetailCents, formatPackageSummary } from '@/lib/catalog/packages.ts'
 import { ProductThumb } from '@/components/ProductThumb'
+import { downloadCatalogPriceListPdf } from '@/components/price-list-download'
 
 interface PackageIncludedItem {
   itemId: string
@@ -642,6 +643,7 @@ export default function CatalogPage() {
   const [packageModal, setPackageModal] = useState<{ open: boolean; editing: Item | null }>({ open: false, editing: null })
   const [deletingItem, setDeletingItem] = useState<Item | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pdfBusy, setPdfBusy] = useState(false)
   const [kind, setKind] = useState<'all' | 'software' | 'hardware' | 'package'>('all')
   const [toast, say] = useToast()
   const allItems = useMemo(() => data?.items ?? [], [data])
@@ -668,6 +670,17 @@ export default function CatalogPage() {
       say(e instanceof Error ? e.message : 'Import failed')
     } finally {
       setBusy(false)
+    }
+  }
+
+  const downloadPdf = async () => {
+    setPdfBusy(true)
+    try {
+      await downloadCatalogPriceListPdf(allItems)
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'Could not generate price list PDF')
+    } finally {
+      setPdfBusy(false)
     }
   }
 
@@ -707,10 +720,10 @@ export default function CatalogPage() {
         <Button
           variant="secondary"
           icon={Download}
-          disabled={items.length === 0}
-          onClick={() => window.open('/api/admin/catalog/price-list-pdf', '_blank', 'noopener,noreferrer')}
+          disabled={items.length === 0 || pdfBusy}
+          onClick={() => void downloadPdf()}
         >
-          Price list PDF
+          {pdfBusy ? 'Preparing PDF…' : 'Price list PDF'}
         </Button>
         <Button
           variant="secondary"
