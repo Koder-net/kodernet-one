@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # AGENTS.md — Kodernet One
 
-Version 6 · Last updated 2026-12-07 · Fresh start on the new Next.js app. Database: Aiven PostgreSQL (D21, production D32). Driver approved and sheet linked (Q7, Q8).
+Version 7 · Last updated 2026-12-07 · Fresh start on the new Next.js app. Database: self-hosted PostgreSQL (production D35). Driver approved and sheet linked (Q7, Q8).
 
 This file is the complete instruction set for every AI agent (Claude Code or any other tool) and every human working in this repository. Read Sections 0 to 7 and Section 11 before you change anything. Tools that read `CLAUDE.md` load this file through `@AGENTS.md`.
 
@@ -29,7 +29,7 @@ This file is living. When you finish a task, update your row in Section 11 and a
 1. Read Sections 0 to 7 and 11 first. Claim your task in Section 11 before you write code.
 2. Build only decisions marked `decided` or `proposed` in Section 4. If your task needs an `open` decision or an unanswered question, set it to `blocked`, add a row to Section 10, and pick another task.
 3. Money is integer cents in code (`bigint`), `NUMERIC(14,2)` in the database, and a string when PostgreSQL returns it, as node-postgres does by default. Never use floats for money (5.1).
-4. Database access is raw SQL to the owner's Aiven PostgreSQL, through the `pg` driver (D30). Pass every value as a parameter. Never build SQL by joining strings. Migrations are idempotent. The database is production (D32) and holds real customer data: test handlers inside a transaction you roll back, and leave no test rows behind (5.2).
+4. Database access is raw SQL to the owner's self-hosted PostgreSQL, through the `pg` driver (D30). Pass every value as a parameter. Never build SQL by joining strings. Migrations are idempotent. The database is production (D35) and holds real customer data: test handlers inside a transaction you roll back, and leave no test rows behind (5.2).
 5. The six POS endpoints are a frozen contract. Additive changes only (5.3).
 6. Every route except the six POS endpoints checks `isAuthorized(req)` first and returns 401 when it fails. Compare secrets only with `isValidAdminSecret`, never with `===` (5.4).
 7. Never put secrets into code, logs, commits, or this file. That covers `.env*` files, `DATABASE_URL`, `ADMIN_SECRET`, the Google service account JSON, and licence keys (5.8).
@@ -61,7 +61,7 @@ Check this table when you start, and again when you claim a task.
 |---|---|---|
 | Kodernet One app (fresh Next.js app) | GitHub `Koder-net/kodernet-one` (https://github.com/Koder-net/kodernet-one.git), cloned on the owner's computer | Owner-provided. Check `package.json` and the folder layout at Step 0. |
 | License-server app code | https://github.com/Koder-net/pos-license-server.git, at commit `645fd12` or later | Ported (F19). Read it for reference. Do not change the live repo. |
-| Database | The owner's Aiven PostgreSQL database `kodernetone`. Connection string and CA certificate go in `.env.local` | **Production** (D32). It holds real customer licences and installations since the move of 2026-12-06 (L7). There is no separate database for development. |
+| Database | The owner's self-hosted PostgreSQL 18 database `kodernetone` on their VPS (Dokploy). The connection string goes in `.env.local` | **Production** (D35). Copied from Aiven on 2026-12-07. Vercel stays on Aiven until the owner changes its variables (F30). There is no separate database for development. |
 | Hosting | Vercel, `https://kodernetone.vercel.app`; `one.kodernet.com` later (D31) | Live. Installed POS builds still call the old server until L8 ships. |
 | Price sheet | Google Sheet "Kodernet POS Prices": https://docs.google.com/spreadsheets/d/1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4/edit?usp=sharing. Its spreadsheet ID goes in `.env.local` as `GOOGLE_SHEETS_SPREADSHEET_ID`. | Source of selling prices (D8). The app reads it through the Sheets API with a service account (Q1, F13). A snapshot is in 2.1. |
 | Kodernet POS desktop app (Electron, SQLite) | https://github.com/Koder-net/kodernet-pos2.0-techshop.git (private, `Koder-net`) | Do not change (D18). |
@@ -109,7 +109,7 @@ Prerequisites:
 
 - Node.js 22.18 or newer. Tests use Node's built-in TypeScript type stripping.
 - npm and Git.
-- The owner's Aiven PostgreSQL production connection string, and the Aiven CA certificate in PEM form.
+- The owner's production PostgreSQL connection string.
 - Claude Code or another coding agent, opened in this folder. `CLAUDE.md` imports this file, so the rules load automatically.
 
 ### Step 0: check the starting point (every new agent does this once)
@@ -137,8 +137,8 @@ Environment variables, in `.env.local` only. This file is never committed.
 
 | Variable | Needed for | Value |
 |---|---|---|
-| `DATABASE_URL` | Any database work | The owner's Aiven production connection string for `kodernetone`. Remove any `sslmode=` parameter; the code sets TLS itself (5.2). This database is production (D32): it holds real customer data, so never write test rows into it. |
-| `DATABASE_CA_CERT` | Any database work | The Aiven CA certificate as PEM text on one line, with `\n` for line breaks. Never turn certificate checks off. |
+| `DATABASE_URL` | Any database work | The connection string for the self-hosted `kodernetone` database. URL-encode special characters in the password (`@` is `%40`). No `sslmode=` parameter; the code sets TLS itself (5.2). This database is production (D35): never write test rows into it. |
+| `DATABASE_CA_CERT` | Only a server with TLS | Optional. The server's CA certificate as PEM text on one line, with `\n` for line breaks. When set, TLS is on and the certificate is checked; when empty, the connection is not encrypted (D35). |
 | `ADMIN_SECRET` | Admin login, `/api/setup`, `x-admin-secret` callers | A random value you generate, for example with `openssl rand -hex 32`. Changing it signs everyone out. |
 | `GOOGLE_SHEETS_SPREADSHEET_ID` | Price import (F13) | `1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4` (the ID in the sheet link in Section 2). |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Price import (F13) | The service account key file's JSON on one line, not a path (Q1). |
@@ -183,7 +183,7 @@ Status meanings:
 | D18 | The Kodernet POS desktop app is not changed for now. Its fixes come later. | decided | Owner, 2026-12-05 |
 | D19 | Priority: build and finish Kodernet One first. | decided | Owner, 2026-12-05 |
 | D20 | The owner builds and runs Kodernet One on their own computer now. Hosting comes later. | decided | Owner, 2026-12-05 |
-| D21 | Database provider: Aiven for PostgreSQL. The database `kodernetone` is production (D32). | decided | Owner, chat 2026-12-05 |
+| D21 | Database provider: Aiven for PostgreSQL. Superseded by D35. | decided | Owner, chat 2026-12-05 |
 | D22 | Staff roles: `owner`, `admin`, `staff`. | proposed | Plan §6 (People) |
 | D23 | Kodernet One users: Kodernet staff only (`owner`, `admin`, `staff`; D22); no reseller or partner portal. | decided | Owner, chat 2026-12-05 |
 | D24 | Existing licence migration mapping: store `edition` (`basic`, `pro_offline`, `pro_online`, `pro_max`) separately from payment plan (`lifetime`, `1year`, `6month`). Default legacy keys to `pro_offline` unless tagged otherwise. | decided | Owner, chat 2026-12-05 |
@@ -197,6 +197,7 @@ Status meanings:
 | D32 | The Aiven database `kodernetone` is the live production database. The live licence data was moved into it on 2026-12-06 (L7). There is no separate development database: treat every row in it as a customer's. | decided | Owner, chat 2026-12-06 (answer to Q17) |
 | D33 | Desktop POS builds point at `https://kodernetone.vercel.app`, accept a replacement address sent back by the server, and keep `https://pos-license-server-ten.vercel.app` as a fallback when the new server cannot be reached. So the address can change without another forced update. | decided | Owner, chat 2026-12-06 (answer to Q18) |
 | D34 | The Kodernet POS desktop app is now changed, for the licence client only (L8). This supersedes D18 for that work; its other fixes still wait. | decided | Owner, chat 2026-12-06 |
+| D35 | The self-hosted PostgreSQL database on the owner's VPS (Dokploy) is the main production database, replacing Aiven (supersedes D21, and D32 as to where the data lives). The server offers no TLS and the owner chose to connect without it, so `DATABASE_CA_CERT` is optional. | decided | Owner, chat 2026-12-07 |
 
 ## 5. Engineering rules
 
@@ -211,7 +212,7 @@ Status meanings:
 
 ### 5.2 Database (raw SQL, D30)
 
-Driver: `pg` (node-postgres), connecting to the owner's Aiven PostgreSQL. The driver is approved (Q7). Use this helper, `lib/db.ts`:
+Driver: `pg` (node-postgres), connecting to the owner's self-hosted PostgreSQL (D35). The driver is approved (Q7). Use this helper, `lib/db.ts`:
 
 ```ts
 // lib/db.ts
@@ -226,10 +227,9 @@ export function getPool(): Pool {
     const url = process.env.DATABASE_URL;
     const ca = process.env.DATABASE_CA_CERT;
     if (!url) throw new Error("DATABASE_URL is not set");
-    if (!ca) throw new Error("DATABASE_CA_CERT is not set");
     globalThis.kodernetPool = new Pool({
       connectionString: url,
-      ssl: { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true },
+      ssl: ca ? { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true } : false,
       max: 5,
     });
   }
@@ -253,7 +253,7 @@ const rows = await sql<{ id: string; code: string }>`SELECT id, code FROM catalo
 Rules:
 
 - Never write the connection string or the CA certificate into an error message or a log.
-- Aiven requires TLS. Keep certificate checks on. Never set `rejectUnauthorized` to `false`, and never leave out the CA certificate.
+- With a CA certificate, TLS is on and checked. Never set `rejectUnauthorized` to `false`. Leaving the certificate out turns TLS off, which only D35 allows, for the self-hosted server.
 - Never join strings to build SQL. Dynamic table or column names come only from a fixed allow-list in code.
 - Migrations: one ordered list in `lib/db/migrations.ts`, with entries shaped `{ id: string, sql: string }`. Use one DDL statement per entry. The matching `db/*.sql` file is the readable copy. A unit test (F6) fails if the two differ.
 - Applied migrations are recorded in `schema_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`. `POST /api/setup` creates that table if it is missing, runs each unapplied entry in order, records it, and returns the ids it applied. A second run returns an empty list.
@@ -423,6 +423,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | F22 | `/api/register` sends each installation's IP address to `ip-api.com` over plain HTTP to find its country and city. Apply the owner's answer to Q11. | F19 | — | The lookup does what Q11 says. L1 still passes. |
 | F23 | Show fleet admin dates in `Asia/Colombo` (5.2). `fmtDate` and `fmtDateTime` use the browser's zone. | F19 | — | Owner to write. |
 | F24 | Admin UI redesign: a new shell (sidebar, top bar, mobile tab bar), light and dark themes, the Kodernet logos, and every admin page restyled on shared theme tokens. Design taken from the Fernly dashboard the owner supplied. | F19 | — | Every admin page and the login page use the theme tokens, no hard-coded gray or blue classes remain, both themes render, the layout works on a phone, and `npm run check` and `npm run build` pass. |
+| F30 | Move the production database from Aiven to the owner's self-hosted PostgreSQL (Dokploy). | F6 | — | Every table, row and sequence is copied and verified, the copy can be run again at cutover, `DATABASE_CA_CERT` is optional, and the owner switches Vercel. |
 
 ### Phase 2: licensing and fleet merge
 
@@ -516,7 +517,7 @@ lib/
   sales/             PURE: quotations & PDF (QT1–QT4), invoices and numbers (S1), charge reminders (S3)
   finance/           PURE: expenses (FN1), account transactions (FN2), monthly profit (FN3)
   password.ts, totp.ts, session.ts, staff.ts   PURE apart from node:crypto (F8, F9)
-  db.ts              PostgreSQL pool and `sql` tag for Aiven (pg, D30)
+  db.ts              PostgreSQL pool and `sql` tag (pg, D30, D35)
   db/                migrations, the runner, `inTransaction`, and the multi-statement writes
   auth.ts            who is calling (F19; F8, F9)
   audit.ts           logAdminAction with the actor (F19; F10)
@@ -622,6 +623,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | L9 | ready | claude-code-2026-12-06-a | 2026-12-06 03:55 | `lib/licensing/server-address.ts`, `app/api/{validate,heartbeat}/route.ts`, `tests/server-address.test.ts`, `.env.example`, `AGENTS.md` | `npm run check` (210 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build`: exit 0. All 43 L1 contract tests still pass: the field is absent unless `POS_SERVER_URL` is set, so no fixture changed. Run against the live migrated data with the variable set: all 8 bound licences, the 2 expired ones included, carried `server_url`. | Additive only (5.3). `parseServerAddress` takes an HTTPS origin and refuses plain HTTP, credentials, a path, a query or a fragment, because every POS in the fleet follows this value. It is on every validate answer, so even a refused or expired machine learns the new address. Nothing is set on the host yet: the owner sets `POS_SERVER_URL` in Vercel when `one.kodernet.com` is live. |
 | FN4 | done | antigravity-2026-12-05-a | 2026-12-05 20:49 | `lib/db/profit.ts`, `app/api/admin/profit/route.ts`, `app/(admin)/page.tsx`, `tests/profit-db.test.ts`, `AGENTS.md` | `npm run check` (195 tests incl. DB profit aggregation test, 0 lint errors/warnings, tsc exit 0) and `npm run build` (54/54 static pages incl. `/` and `/api/admin/profit`): exit 0. `FN4_HTTP_LIVE_DB_OK`: `GET /api/admin/profit` returned `401` unauth, `400` bad month, `200` with 5 product lines (`2026-12`) against `kodernetone`, `204` `OPTIONS`. | Wired FN3 monthly profit report into `loadMonthlyProfitReport`, `/api/admin/profit?month=YYYY-MM`, and the Dashboard (`/`) Profit by Product Line panel with month selector and D11 open receivables card. Marked `done` under owner's standing permission. |
 | M1 | ready | antigravity-2026-12-07-a | 2026-12-07 06:15 | `AGENTS.md` | `git status`: clean on `main`. `npm test` on `main`: 210/210 passed (exit 0). `git diff --stat`: only `AGENTS.md` changed. Search for `development database`: no hit describes `kodernetone` as a development database. | Owner approved edits to Sections 0–7, 4, 8, 10, 11, 12 in the M1 task request (2026-12-07), and instructed working directly on `main` (deleted temporary worktree `../kodernet-one-M1` and branch `task/M1`). Updated header to Version 6, marked database as production (D32) across Sections 0, 2, 3, 4 (D21), 5.2, 7, 12; added low-priority notes to Q11/Q12/Q19; added Section 8 rows `F25` (Q19), `F26` (Q11), `F27` (Q12) under `Deferred, low priority (owner, 2026-12-07)`; moved D25 to `decided` from Q13; added Section 12 lesson. |
+| F30 | ready | claude-code-2026-12-07-c | 2026-12-07 12:45 | `lib/db.ts`, `lib/db/copy.ts`, `scripts/copy-database.ts`, `tests/{db,copy-database}.test.ts`, `.env.example`, `README.md`, `AGENTS.md`, `.env.local` (not in git) | `npm run check` (215 tests, lint, tsc) and `npm run build`: exit 0. Copied 3,602 rows in 34 tables and 9 sequences from Aiven; a second, separate comparison found no differences. Built app, local, on the new database: 15 admin GETs returned 200. No `POST /api/setup` (no migration in this change). Aiven was only read. Not run on Vercel. | D35. Owner chose to copy and connect without TLS (chat 2026-12-07), after being told what it exposes. Aiven had `sales-36`..`sales-41`, which are only in `stash@{0}` (QT6, QT7): applied to the new database from that file, so they are not in this checkout's list. Left to the owner: set `DATABASE_URL` and remove `DATABASE_CA_CERT` in Vercel, after one last copy. `stash@{0}` also changes `lib/db.ts`, so restoring it will conflict. Not committed. |
 
 ### 11.2 Archive
 
@@ -694,7 +696,9 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - A parameter used both as an inserted value and in a comparison needs an explicit cast (`$1::text`), or PostgreSQL refuses with 42P08 `inconsistent types deduced for parameter` (L7).
 - Something unrelated was already listening on port 3100 on the owner's machine, and a dev server that fails with `EADDRINUSE` leaves `curl` talking to that other server, which answers 404 for new routes. Wait for the route's own 401 before trusting a local run (L7).
 - Under Next.js 16 `cacheComponents`, Client Components must not call `new Date()` in initial render/`useState` initializers (fails `next build` prerender on `/`); default empty state on mount and resolve Colombo current month/date on the server API instead (FN4).
-- The Aiven database `kodernetone` has been production since 2026-12-06 (D32), and there is no development database (M1).
+- The Aiven database `kodernetone` was production from 2026-12-06 to the move to the self-hosted server (D35). There is no development database (M1).
+- `scripts/copy-database.ts` copies `SOURCE_DATABASE_URL` into `DATABASE_URL`. `--replace` refuses a target changed since the last copy (recorded in the target's `copy_meta` schema). Do not run `stash@{0}`'s `scripts/backup/copy-to-vps.sh` now: it was written to overwrite the VPS database from Aiven (F30).
+- In the Git Bash tool, a heredoc can turn `\\` into `\`, which broke a `\\n` replacement of the CA certificate. Write such files with the editor (F30).
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

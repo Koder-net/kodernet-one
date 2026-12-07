@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Pool } from "pg";
-import { getPool, sql } from "../lib/db.ts";
+import { getPool, sql, sslFor } from "../lib/db.ts";
 
 type Query = { text: string; values: unknown[] };
 
@@ -40,20 +40,23 @@ test("sql passes a statement without values through unchanged", async () => {
   assert.deepEqual(queries, [{ text: "SELECT machine_id FROM installations", values: [] }]);
 });
 
-test("getPool refuses to connect without a URL and a CA certificate", () => {
+test("getPool refuses to connect without a URL", () => {
   const saved = { url: process.env.DATABASE_URL, ca: process.env.DATABASE_CA_CERT };
   globalThis.kodernetPool = undefined;
   try {
     delete process.env.DATABASE_URL;
     delete process.env.DATABASE_CA_CERT;
     assert.throws(() => getPool(), /DATABASE_URL is not set/);
-
-    process.env.DATABASE_URL = "postgres://example.invalid/db";
-    assert.throws(() => getPool(), /DATABASE_CA_CERT is not set/);
   } finally {
     if (saved.url === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = saved.url;
     if (saved.ca === undefined) delete process.env.DATABASE_CA_CERT;
     else process.env.DATABASE_CA_CERT = saved.ca;
   }
+});
+
+test("sslFor checks the certificate when a CA is set, and uses no TLS without one", () => {
+  assert.equal(sslFor(undefined), false);
+  assert.equal(sslFor(""), false);
+  assert.deepEqual(sslFor("line one\\nline two"), { ca: "line one\nline two", rejectUnauthorized: true });
 });

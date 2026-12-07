@@ -3,7 +3,7 @@
 Kodernet's own business platform: the licence server and fleet admin for Kodernet POS,
 the price catalog, and the first parts of quotations, hardware, invoices and finance.
 
-Built with Next.js 16, TypeScript and raw SQL (`pg`) to PostgreSQL on Aiven.
+Built with Next.js 16, TypeScript and raw SQL (`pg`) to a self-hosted PostgreSQL server.
 Hosted on Vercel at `https://kodernetone.vercel.app`, moving to `one.kodernet.com` later.
 
 **The database is live.** It holds real customer licences and installations, moved over
@@ -14,8 +14,7 @@ inside a transaction and roll it back.
 
 ## Setup
 
-You need Node.js 22.18 or newer, npm, Git, the Aiven PostgreSQL connection string
-and its CA certificate.
+You need Node.js 22.18 or newer, npm, Git and the PostgreSQL connection string.
 
 ```bash
 npm install
@@ -39,8 +38,8 @@ Set these in `.env.local`, which is never committed.
 
 | Variable | Used for |
 |---|---|
-| `DATABASE_URL` | The `kodernetone` database. Leave out any `sslmode=` parameter. Live data. |
-| `DATABASE_CA_CERT` | The Aiven CA certificate, PEM text on one line with `\n` for line breaks. |
+| `DATABASE_URL` | The `kodernetone` database. URL-encode special characters in the password (`@` is `%40`). Leave out any `sslmode=` parameter. Live data. |
+| `DATABASE_CA_CERT` | Optional. The server's CA certificate, PEM text on one line with `\n` for line breaks. Without it the connection is **not encrypted**. |
 | `ADMIN_SECRET` | Break-glass sign in, the `x-admin-secret` header, and signing sessions. Changing it signs everyone out. |
 | `GOOGLE_SHEETS_SPREADSHEET_ID` | The price sheet. |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | The service account key file's JSON itself, on one line in single quotes. Not a path. |
@@ -50,6 +49,17 @@ Set these in `.env.local`, which is never committed.
 
 For the price import, the Google Sheets API must be enabled for the service account's
 Google Cloud project, and the account's `client_email` must be able to view the sheet.
+
+## Copying the database
+
+With `SOURCE_DATABASE_URL` (and `SOURCE_DATABASE_CA_CERT`) set, this copies every table into
+`DATABASE_URL`. Without `--commit` it only counts rows.
+
+```bash
+node --env-file=.env.local scripts/copy-database.ts --commit --replace
+```
+
+`--replace` refuses if the target was changed after the last copy.
 
 ## Signing in
 

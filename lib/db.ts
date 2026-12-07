@@ -1,19 +1,25 @@
-// PostgreSQL access for the owner's Aiven database (AGENTS.md 5.2, D30).
+// PostgreSQL access for the owner's self-hosted database (AGENTS.md 5.2, D30, D35).
 import { Pool, type QueryResultRow } from "pg";
 
 declare global {
   var kodernetPool: Pool | undefined;
 }
 
+/**
+ * With a CA certificate: TLS, always verified. Without one: no TLS, which the
+ * owner chose for the self-hosted server (D35).
+ */
+export function sslFor(ca: string | undefined): false | { ca: string; rejectUnauthorized: true } {
+  return ca ? { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true } : false;
+}
+
 export function getPool(): Pool {
   if (!globalThis.kodernetPool) {
     const url = process.env.DATABASE_URL;
-    const ca = process.env.DATABASE_CA_CERT;
     if (!url) throw new Error("DATABASE_URL is not set");
-    if (!ca) throw new Error("DATABASE_CA_CERT is not set");
     globalThis.kodernetPool = new Pool({
       connectionString: url,
-      ssl: { ca: ca.replace(/\\n/g, "\n"), rejectUnauthorized: true },
+      ssl: sslFor(process.env.DATABASE_CA_CERT),
       max: 5,
     });
     // Without a listener, a dropped idle connection stops the Node process.
