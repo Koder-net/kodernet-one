@@ -32,6 +32,7 @@ import { fmtColombo, fmtDate, fmtMoney } from '@/lib/format.ts'
 import { colomboDate } from '@/lib/input.ts'
 import { formatRs, fromDbNumeric } from '@/lib/money.ts'
 import type { PoStatus } from '@/lib/hardware/purchase-order.ts'
+import { ProductThumb } from '@/components/ProductThumb'
 
 interface SupplierOption {
   id: string
@@ -215,52 +216,60 @@ function CreatePoModal({
               Add line
             </Button>
           </div>
-          {lines.map((line) => (
-            <div key={line.key} className="grid gap-2 rounded-2xl bg-surface p-3 sm:grid-cols-12 sm:items-end">
-              <div className="sm:col-span-6">
-                <Field label="Item">
-                  <Select value={line.itemId} onChange={(v) => updateLine(line.key, { itemId: v })}>
-                    {hardwareItems.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.item_condition ? `${item.name} (${item.item_condition})` : item.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
+          {lines.map((line) => {
+            const selectedItem = hardwareItems.find((item) => item.id === line.itemId)
+            return (
+              <div key={line.key} className="grid gap-2.5 rounded-2xl bg-surface p-3 sm:grid-cols-12 sm:items-end">
+                <div className="sm:col-span-6">
+                  <div className="flex items-end gap-2.5">
+                    {selectedItem && <ProductThumb name={selectedItem.name} kind="hardware" size="sm" />}
+                    <Field label="Item" className="min-w-0 flex-1">
+                      <Select value={line.itemId} onChange={(v) => updateLine(line.key, { itemId: v })}>
+                        {hardwareItems.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.item_condition ? `${item.name} (${item.item_condition})` : item.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 sm:contents">
+                  <div className="sm:col-span-2">
+                    <Field label="Qty">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={100000}
+                        value={line.orderedQty}
+                        onChange={(v) => updateLine(line.key, { orderedQty: v })}
+                      />
+                    </Field>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <Field label="Unit cost (Rs.)">
+                      <Input
+                        value={line.unitCost}
+                        onChange={(v) => updateLine(line.key, { unitCost: v })}
+                        placeholder="9,500.00"
+                      />
+                    </Field>
+                  </div>
+                </div>
+                <div className="flex justify-end sm:col-span-1">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={Trash2}
+                    disabled={lines.length === 1}
+                    onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
+                  >
+                    <span className="sr-only">Remove line</span>
+                  </Button>
+                </div>
               </div>
-              <div className="sm:col-span-2">
-                <Field label="Qty">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={100000}
-                    value={line.orderedQty}
-                    onChange={(v) => updateLine(line.key, { orderedQty: v })}
-                  />
-                </Field>
-              </div>
-              <div className="sm:col-span-3">
-                <Field label="Unit cost (Rs.)">
-                  <Input
-                    value={line.unitCost}
-                    onChange={(v) => updateLine(line.key, { unitCost: v })}
-                    placeholder="9,500.00"
-                  />
-                </Field>
-              </div>
-              <div className="flex justify-end sm:col-span-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={Trash2}
-                  disabled={lines.length === 1}
-                  onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
-                >
-                  <span className="sr-only">Remove line</span>
-                </Button>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
         <Field label="Notes (optional)">
@@ -383,7 +392,24 @@ function PoDetailAndReceiveModal({
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-border">
+          <div className="space-y-2 sm:hidden">
+            {lines.map((l) => (
+              <div key={l.id} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
+                <ProductThumb name={l.itemName} kind="hardware" size="sm" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium leading-snug text-foreground">
+                    {l.itemCondition ? `${l.itemName} (${l.itemCondition})` : l.itemName}
+                  </p>
+                  <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                    Rec {l.receivedQty} / {l.orderedQty} · {fmtMoney(l.unitCost)}
+                  </p>
+                </div>
+                <span className="flex-none font-semibold tabular-nums text-foreground">{fmtMoney(l.lineTotal)}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className={`hidden sm:block overflow-hidden rounded-2xl border border-border ${tableCls.wrap}`}>
             <table className={tableCls.table}>
               <thead className={tableCls.head}>
                 <tr>
@@ -398,7 +424,12 @@ function PoDetailAndReceiveModal({
                 {lines.map((l) => (
                   <tr key={l.id} className={tableCls.row}>
                     <td className="px-4 py-3 text-foreground">
-                      {l.itemCondition ? `${l.itemName} (${l.itemCondition})` : l.itemName}
+                      <div className="flex items-center gap-3">
+                        <ProductThumb name={l.itemName} kind="hardware" size="xs" />
+                        <span className="min-w-0">
+                          {l.itemCondition ? `${l.itemName} (${l.itemCondition})` : l.itemName}
+                        </span>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">{l.orderedQty}</td>
                     <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">{l.receivedQty}</td>
@@ -428,9 +459,12 @@ function PoDetailAndReceiveModal({
                   const remaining = l.orderedQty - l.receivedQty
                   return (
                     <div key={l.id} className="grid gap-2 rounded-xl bg-surface p-3 sm:grid-cols-12 sm:items-end">
-                      <div className="sm:col-span-6 text-xs">
-                        <p className="font-medium text-foreground">{l.itemName}</p>
-                        <p className="text-muted-foreground">{remaining} remaining of {l.orderedQty}</p>
+                      <div className="flex items-center gap-3 sm:col-span-6 text-xs">
+                        <ProductThumb name={l.itemName} kind="hardware" size="xs" />
+                        <div className="min-w-0">
+                          <p className="font-medium text-foreground">{l.itemName}</p>
+                          <p className="text-muted-foreground">{remaining} remaining of {l.orderedQty}</p>
+                        </div>
                       </div>
                       <div className="sm:col-span-3">
                         <Field label="Receive qty">
@@ -483,10 +517,13 @@ function PoDetailAndReceiveModal({
                       <span>Received {fmtDate(r.receivedOn)}{r.reference ? ` · Ref ${r.reference}` : ''}</span>
                       <span className="text-muted-foreground">{fmtColombo(r.createdAt)}</span>
                     </div>
-                    <ul className="mt-1.5 space-y-0.5 text-muted-foreground">
+                    <ul className="mt-2 space-y-1.5 text-muted-foreground">
                       {r.items.map((item) => (
-                        <li key={item.id}>
-                          {item.itemName}: +{item.qty} @ {fmtMoney(item.unitCost)} ({item.remainingQty} remaining in batch)
+                        <li key={item.id} className="flex items-center gap-2">
+                          <ProductThumb name={item.itemName} kind="hardware" size="xs" />
+                          <span>
+                            {item.itemName}: +{item.qty} @ {fmtMoney(item.unitCost)} ({item.remainingQty} remaining in batch)
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -549,18 +586,23 @@ function StockIssueModal({
     }
   }
 
+  const selectedStock = stockSummary.find((s) => s.itemId === itemId) ?? null
+
   return (
     <Modal open onClose={onClose} title="Issue or adjust stock (FIFO)" width="max-w-lg">
       <div className="space-y-4">
-        <Field label="Hardware item">
-          <Select value={itemId} onChange={setItemId}>
-            {stockSummary.map((s) => (
-              <option key={s.itemId} value={s.itemId}>
-                {s.itemCondition ? `${s.name} (${s.itemCondition})` : s.name} — {s.onHandQty} in stock
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <div className="flex items-end gap-3">
+          {selectedStock && <ProductThumb name={selectedStock.name} kind="hardware" size="md" />}
+          <Field label="Hardware item" className="min-w-0 flex-1">
+            <Select value={itemId} onChange={setItemId}>
+              {stockSummary.map((s) => (
+                <option key={s.itemId} value={s.itemId}>
+                  {s.itemCondition ? `${s.name} (${s.itemCondition})` : s.name} — {s.onHandQty} in stock
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Movement type">
             <Select value={kind} onChange={(v) => setKind(v as 'sale' | 'adjustment_out')}>
@@ -679,8 +721,8 @@ export default function PurchasesPage() {
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 p-5 pb-4">
           <CardHeader title="Purchase orders" sub={`${filteredPos.length} of ${purchaseOrders.length}`} />
-          <div className="flex flex-wrap items-center gap-2.5">
-            <SearchInput value={search} onChange={setSearch} placeholder="Search supplier…" className="w-56" />
+          <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+            <SearchInput value={search} onChange={setSearch} placeholder="Search supplier…" className="w-full sm:w-56" />
             <Segmented
               id="po-status"
               label="Filter POs"
@@ -704,24 +746,12 @@ export default function PurchasesPage() {
         ) : filteredPos.length === 0 ? (
           <EmptyState icon={Package}>No purchase orders match these filters.</EmptyState>
         ) : (
-          <div className={tableCls.wrap}>
-            <table className={tableCls.table}>
-              <thead className={tableCls.head}>
-                <tr>
-                  <th className={tableCls.th}>Supplier</th>
-                  <th className={tableCls.th}>Status</th>
-                  <th className={tableCls.th}>Ordered on</th>
-                  <th className={`${tableCls.th} text-right`}>Received / Ordered</th>
-                  <th className={`${tableCls.th} text-right`}>Order total</th>
-                  <th className={tableCls.th}>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredPos.map((po) => (
-                  <tr key={po.id} className={tableCls.row}>
-                    <td className="px-5 py-3.5">
+          <>
+            <ul className="space-y-2.5 px-4 pb-4 md:hidden">
+              {filteredPos.map((po) => (
+                <li key={po.id} className="rounded-2xl bg-surface p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
                       <button
                         type="button"
                         onClick={() => setSelectedPoId(po.id)}
@@ -729,28 +759,71 @@ export default function PurchasesPage() {
                       >
                         {po.supplierName}
                       </button>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Ordered {fmtDate(po.orderedOn)}</p>
                       {po.notes && <p className="mt-0.5 text-xs text-muted-foreground">{po.notes}</p>}
-                    </td>
-                    <td className="px-5 py-3.5">
+                    </div>
+                    <RowMenu label={`Actions for ${po.supplierName}`} actions={poActions(po)} />
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
                       <Badge className={PO_BADGE[po.status].style}>{PO_BADGE[po.status].label}</Badge>
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                      {fmtDate(po.orderedOn)}
-                    </td>
-                    <td className="px-5 py-3.5 text-right tabular-nums text-muted-foreground">
-                      {po.receivedUnits} / {po.orderedUnits}
-                    </td>
-                    <td className="px-5 py-3.5 text-right font-semibold tabular-nums whitespace-nowrap">
-                      {fmtMoney(po.totalCost)}
-                    </td>
-                    <td className="px-3 py-3.5 text-right">
-                      <RowMenu label={`Actions for ${po.supplierName}`} actions={poActions(po)} />
-                    </td>
+                      <span className="text-xs tabular-nums text-muted-foreground">
+                        {po.receivedUnits} / {po.orderedUnits} units
+                      </span>
+                    </div>
+                    <span className="font-semibold tabular-nums text-foreground">{fmtMoney(po.totalCost)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className={`hidden md:block ${tableCls.wrap}`}>
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Supplier</th>
+                    <th className={tableCls.th}>Status</th>
+                    <th className={tableCls.th}>Ordered on</th>
+                    <th className={`${tableCls.th} text-right`}>Received / Ordered</th>
+                    <th className={`${tableCls.th} text-right`}>Order total</th>
+                    <th className={tableCls.th}>
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filteredPos.map((po) => (
+                    <tr key={po.id} className={tableCls.row}>
+                      <td className="px-5 py-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPoId(po.id)}
+                          className="text-left font-medium text-foreground hover:underline"
+                        >
+                          {po.supplierName}
+                        </button>
+                        {po.notes && <p className="mt-0.5 text-xs text-muted-foreground">{po.notes}</p>}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <Badge className={PO_BADGE[po.status].style}>{PO_BADGE[po.status].label}</Badge>
+                      </td>
+                      <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
+                        {fmtDate(po.orderedOn)}
+                      </td>
+                      <td className="px-5 py-3.5 text-right tabular-nums text-muted-foreground">
+                        {po.receivedUnits} / {po.orderedUnits}
+                      </td>
+                      <td className="px-5 py-3.5 text-right font-semibold tabular-nums whitespace-nowrap">
+                        {fmtMoney(po.totalCost)}
+                      </td>
+                      <td className="px-3 py-3.5 text-right">
+                        <RowMenu label={`Actions for ${po.supplierName}`} actions={poActions(po)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
@@ -769,34 +842,70 @@ export default function PurchasesPage() {
         {stockSummary.length === 0 ? (
           <EmptyState icon={Layers}>No hardware items in the catalog yet.</EmptyState>
         ) : (
-          <div className={tableCls.wrap}>
-            <table className={tableCls.table}>
-              <thead className={tableCls.head}>
-                <tr>
-                  <th className={tableCls.th}>Hardware item</th>
-                  <th className={`${tableCls.th} text-right`}>Selling price</th>
-                  <th className={`${tableCls.th} text-right`}>On hand</th>
-                  <th className={`${tableCls.th} text-right`}>Active batches</th>
-                  <th className={`${tableCls.th} text-right`}>FIFO cost value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stockSummary.map((item) => (
-                  <tr key={item.itemId} className={tableCls.row}>
-                    <td className="px-5 py-3 text-foreground font-medium">
-                      {item.itemCondition ? `${item.name} (${item.itemCondition})` : item.name}
-                    </td>
-                    <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">
-                      {fmtMoney(item.sellingPrice)}
-                    </td>
-                    <td className="px-5 py-3 text-right font-semibold tabular-nums">{item.onHandQty}</td>
-                    <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">{item.activeBatches}</td>
-                    <td className="px-5 py-3 text-right font-semibold tabular-nums">{fmtMoney(item.fifoValue)}</td>
+          <>
+            <ul className="space-y-2.5 px-4 pb-4 md:hidden">
+              {stockSummary.map((item) => (
+                <li key={item.itemId} className="rounded-2xl bg-surface p-3.5">
+                  <div className="flex items-start gap-3">
+                    <ProductThumb name={item.name} kind="hardware" size="md" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium leading-snug text-foreground">
+                        {item.itemCondition ? `${item.name} (${item.itemCondition})` : item.name}
+                      </p>
+                      <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <span className="text-muted-foreground">On hand: </span>
+                          <span className="font-semibold tabular-nums text-foreground">{item.onHandQty}</span>
+                          <span className="text-muted-foreground"> ({item.activeBatches} {item.activeBatches === 1 ? 'batch' : 'batches'})</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-muted-foreground">Sell: </span>
+                          <span className="tabular-nums text-foreground">{fmtMoney(item.sellingPrice)}</span>
+                        </div>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        FIFO cost value:{' '}
+                        <span className="font-semibold tabular-nums text-foreground">{fmtMoney(item.fifoValue)}</span>
+                      </p>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className={`hidden md:block ${tableCls.wrap}`}>
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Hardware item</th>
+                    <th className={`${tableCls.th} text-right`}>Selling price</th>
+                    <th className={`${tableCls.th} text-right`}>On hand</th>
+                    <th className={`${tableCls.th} text-right`}>Active batches</th>
+                    <th className={`${tableCls.th} text-right`}>FIFO cost value</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {stockSummary.map((item) => (
+                    <tr key={item.itemId} className={tableCls.row}>
+                      <td className="px-5 py-3 text-foreground font-medium">
+                        <div className="flex items-center gap-3">
+                          <ProductThumb name={item.name} kind="hardware" size="sm" />
+                          <span className="min-w-0">
+                            {item.itemCondition ? `${item.name} (${item.itemCondition})` : item.name}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">
+                        {fmtMoney(item.sellingPrice)}
+                      </td>
+                      <td className="px-5 py-3 text-right font-semibold tabular-nums">{item.onHandQty}</td>
+                      <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">{item.activeBatches}</td>
+                      <td className="px-5 py-3 text-right font-semibold tabular-nums">{fmtMoney(item.fifoValue)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
@@ -807,50 +916,95 @@ export default function PurchasesPage() {
         {movements.length === 0 ? (
           <EmptyState icon={Layers}>No stock movements recorded yet.</EmptyState>
         ) : (
-          <div className={tableCls.wrap}>
-            <table className={tableCls.table}>
-              <thead className={tableCls.head}>
-                <tr>
-                  <th className={tableCls.th}>Date</th>
-                  <th className={tableCls.th}>Item</th>
-                  <th className={tableCls.th}>Kind</th>
-                  <th className={`${tableCls.th} text-right`}>Qty change</th>
-                  <th className={`${tableCls.th} text-right`}>Unit cost</th>
-                  <th className={`${tableCls.th} text-right`}>FIFO value</th>
-                  <th className={tableCls.th}>Ref / notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {movements.map((m) => (
-                  <tr key={m.id} className={tableCls.row}>
-                    <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">{fmtDate(m.movedOn)}</td>
-                    <td className="px-5 py-3 text-foreground font-medium">
-                      {m.itemCondition ? `${m.itemName} (${m.itemCondition})` : m.itemName}
-                    </td>
-                    <td className="px-5 py-3">
-                      <Badge
-                        className={
-                          m.qtyDelta > 0
-                            ? 'bg-good/15 text-good ring-1 ring-inset ring-good/30'
-                            : 'bg-warn/15 text-warn ring-1 ring-inset ring-warn/30'
-                        }
-                      >
-                        {m.kind.replace('_', ' ')}
-                      </Badge>
-                    </td>
-                    <td className={`px-5 py-3 text-right font-semibold tabular-nums ${m.qtyDelta > 0 ? 'text-good' : 'text-foreground'}`}>
-                      {m.qtyDelta > 0 ? `+${m.qtyDelta}` : m.qtyDelta}
-                    </td>
-                    <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">{fmtMoney(m.unitCost)}</td>
-                    <td className="px-5 py-3 text-right tabular-nums text-foreground">{fmtMoney(m.totalCost)}</td>
-                    <td className="px-5 py-3 text-xs text-muted-foreground">
-                      {[m.referenceId, m.notes].filter(Boolean).join(' · ') || '—'}
-                    </td>
+          <>
+            <ul className="space-y-2.5 px-4 pb-4 md:hidden">
+              {movements.map((m) => (
+                <li key={m.id} className="rounded-2xl bg-surface p-3.5">
+                  <div className="flex items-start gap-3">
+                    <ProductThumb name={m.itemName} kind="hardware" size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-medium leading-snug text-foreground">
+                          {m.itemCondition ? `${m.itemName} (${m.itemCondition})` : m.itemName}
+                        </p>
+                        <span className={`flex-none font-semibold tabular-nums ${m.qtyDelta > 0 ? 'text-good' : 'text-foreground'}`}>
+                          {m.qtyDelta > 0 ? `+${m.qtyDelta}` : m.qtyDelta}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                        <Badge
+                          className={
+                            m.qtyDelta > 0
+                              ? 'bg-good/15 text-good ring-1 ring-inset ring-good/30'
+                              : 'bg-warn/15 text-warn ring-1 ring-inset ring-warn/30'
+                          }
+                        >
+                          {m.kind.replace('_', ' ')}
+                        </Badge>
+                        <span className="text-xs tabular-nums text-foreground">
+                          {fmtMoney(m.totalCost)} ({fmtDate(m.movedOn)})
+                        </span>
+                      </div>
+                      {(m.referenceId || m.notes) && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {[m.referenceId, m.notes].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className={`hidden md:block ${tableCls.wrap}`}>
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Date</th>
+                    <th className={tableCls.th}>Item</th>
+                    <th className={tableCls.th}>Kind</th>
+                    <th className={`${tableCls.th} text-right`}>Qty change</th>
+                    <th className={`${tableCls.th} text-right`}>Unit cost</th>
+                    <th className={`${tableCls.th} text-right`}>FIFO value</th>
+                    <th className={tableCls.th}>Ref / notes</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {movements.map((m) => (
+                    <tr key={m.id} className={tableCls.row}>
+                      <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">{fmtDate(m.movedOn)}</td>
+                      <td className="px-5 py-3 text-foreground font-medium">
+                        <div className="flex items-center gap-3">
+                          <ProductThumb name={m.itemName} kind="hardware" size="xs" />
+                          <span className="min-w-0">
+                            {m.itemCondition ? `${m.itemName} (${m.itemCondition})` : m.itemName}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3">
+                        <Badge
+                          className={
+                            m.qtyDelta > 0
+                              ? 'bg-good/15 text-good ring-1 ring-inset ring-good/30'
+                              : 'bg-warn/15 text-warn ring-1 ring-inset ring-warn/30'
+                          }
+                        >
+                          {m.kind.replace('_', ' ')}
+                        </Badge>
+                      </td>
+                      <td className={`px-5 py-3 text-right font-semibold tabular-nums ${m.qtyDelta > 0 ? 'text-good' : 'text-foreground'}`}>
+                        {m.qtyDelta > 0 ? `+${m.qtyDelta}` : m.qtyDelta}
+                      </td>
+                      <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">{fmtMoney(m.unitCost)}</td>
+                      <td className="px-5 py-3 text-right tabular-nums text-foreground">{fmtMoney(m.totalCost)}</td>
+                      <td className="px-5 py-3 text-xs text-muted-foreground">
+                        {[m.referenceId, m.notes].filter(Boolean).join(' · ') || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { downloadDocument, openGoogleDoc } from '@/components/documents'
 import { usePolling } from '@/components/hooks'
-import { Ban, CheckCircle2, Clock3, CreditCard, Download, FileText, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { Ban, CheckCircle2, Clock3, CreditCard, Download, FileText, Plus, RotateCcw } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -32,7 +32,10 @@ import {
 } from '@/components/ui'
 import { fmtColombo, fmtDate, fmtMoney } from '@/lib/format.ts'
 import { colomboDate } from '@/lib/input.ts'
-import { formatRs, fromDbNumeric, parseRupees } from '@/lib/money.ts'
+import { formatRs, fromDbNumeric, toDbNumeric } from '@/lib/money.ts'
+import { type CatalogItemOption } from '@/components/CatalogTilePicker'
+import { ProductThumb } from '@/components/ProductThumb'
+import { InvoiceBuilder, type InvoiceBuilderPayload } from './builder'
 
 interface InvoiceRow {
   id: string
@@ -92,22 +95,6 @@ interface InvoiceDetail {
   payments: InvoicePayment[]
 }
 
-interface CatalogItem {
-  id: string
-  name: string
-  kind: 'software' | 'hardware'
-  item_condition: 'new' | 'used' | null
-  price: string
-}
-
-interface DraftLine {
-  description: string
-  unitPrice: string
-  quantity: string
-}
-
-const EMPTY_LINE: DraftLine = { description: '', unitPrice: '', quantity: '1' }
-
 function sumColumn(rows: InvoiceRow[], pick: (row: InvoiceRow) => string, onlyActive: boolean): string {
   let total = BigInt(0)
   for (const row of rows) {
@@ -124,23 +111,6 @@ function invoiceStatus(row: InvoiceRow): { label: string; style: string } {
   const paid = fromDbNumeric(row.paid)
   if (paid > BigInt(0)) return { label: 'Part paid', style: 'text-info bg-info/12 ring-1 ring-info/25' }
   return { label: 'Unpaid', style: 'text-warn bg-warn/12 ring-1 ring-warn/25' }
-}
-
-/** The server's own checks decide. This only shows what the form adds up to. */
-function previewTotal(lines: DraftLine[], delivery: string, discount: string): string {
-  let sum = BigInt(0)
-  for (const line of lines) {
-    const price = parseRupees(line.unitPrice)
-    const qty = Number(line.quantity)
-    if (price.ok && Number.isInteger(qty) && qty > 0) {
-      sum += price.cents * BigInt(qty)
-    }
-  }
-  const added = parseRupees(delivery)
-  if (added.ok) sum += added.cents
-  const off = parseRupees(discount)
-  if (off.ok) sum -= off.cents
-  return formatRs(sum)
 }
 
 const invoicePath = (id: string) => `/api/admin/invoices/${encodeURIComponent(id)}`
@@ -237,7 +207,23 @@ function InvoiceDetailModal({
 
           <div>
             <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Line items</h4>
-            <div className="overflow-hidden rounded-2xl border border-border">
+            <div className="space-y-2 sm:hidden">
+              {lines.map((line) => (
+                <div key={line.line_no} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
+                  <ProductThumb name={line.description} size="sm" hideIfMissing />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium leading-snug text-foreground">{line.description}</p>
+                    <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                      {line.quantity} × {fmtMoney(line.unit_price)}
+                    </p>
+                  </div>
+                  <span className="flex-none font-semibold tabular-nums text-foreground">
+                    {formatRs(fromDbNumeric(line.unit_price) * BigInt(line.quantity))}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className={`hidden sm:block overflow-hidden rounded-2xl border border-border ${tableCls.wrap}`}>
               <table className={tableCls.table}>
                 <thead className={tableCls.head}>
                   <tr>
@@ -250,7 +236,12 @@ function InvoiceDetailModal({
                 <tbody>
                   {lines.map((line) => (
                     <tr key={line.line_no} className="border-t border-border">
-                      <td className="px-5 py-2.5 text-foreground">{line.description}</td>
+                      <td className="px-5 py-2.5 text-foreground">
+                        <div className="flex items-center gap-3">
+                          <ProductThumb name={line.description} size="xs" hideIfMissing />
+                          <span className="min-w-0">{line.description}</span>
+                        </div>
+                      </td>
                       <td className="px-5 py-2.5 text-right tabular-nums text-muted-foreground">
                         {fmtMoney(line.unit_price)}
                       </td>
@@ -269,7 +260,13 @@ function InvoiceDetailModal({
             <div className="mb-2 flex items-center justify-between gap-2">
               <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Payments</h4>
               {!isVoided && balanceCents > BigInt(0) && (
-                <Button size="sm" variant="secondary" icon={CreditCard} disabled={busy} onClick={() => onRecordPayment(invoice)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={CreditCard}
+                  disabled={busy}
+                  onClick={() => onRecordPayment({ ...invoice, balance: toDbNumeric(balanceCents) })}
+                >
                   Record payment
                 </Button>
               )}
@@ -277,7 +274,7 @@ function InvoiceDetailModal({
             {payments.length === 0 ? (
               <p className="rounded-2xl bg-surface px-4 py-3 text-xs text-muted-foreground">No payments recorded yet.</p>
             ) : (
-              <div className="overflow-hidden rounded-2xl border border-border">
+              <div className={`overflow-hidden rounded-2xl border border-border ${tableCls.wrap}`}>
                 <table className={tableCls.table}>
                   <thead className={tableCls.head}>
                     <tr>
@@ -378,7 +375,7 @@ function InvoiceDetailModal({
 
 export default function InvoicesPage() {
   const { data, loading, error, reload } = usePolling<{ invoices: InvoiceRow[] }>('/api/admin/invoices')
-  const catalogRes = usePolling<{ items: CatalogItem[] }>('/api/admin/catalog')
+  const catalogRes = usePolling<{ items: CatalogItemOption[] }>('/api/admin/catalog')
   const accountsRes = usePolling<{ accounts: AccountOption[] }>('/api/admin/accounts')
 
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid' | 'voided'>('all')
@@ -388,13 +385,6 @@ export default function InvoicesPage() {
   const [detailVersion, setDetailVersion] = useState(0)
 
   const [issueOpen, setIssueOpen] = useState(false)
-  const [customerName, setCustomerName] = useState('')
-  const [customerPhone, setCustomerPhone] = useState('')
-  const [businessType, setBusinessType] = useState('')
-  const [delivery, setDelivery] = useState('')
-  const [discount, setDiscount] = useState('')
-  const [draftLines, setDraftLines] = useState<DraftLine[]>([{ ...EMPTY_LINE }])
-  const [issueError, setIssueError] = useState('')
 
   const [paying, setPaying] = useState<InvoiceRow | null>(null)
   const [payAmount, setPayAmount] = useState('')
@@ -447,17 +437,6 @@ export default function InvoicesPage() {
     return { unpaid, paid, voided }
   }, [invoices])
 
-  const openIssue = () => {
-    setCustomerName('')
-    setCustomerPhone('')
-    setBusinessType('')
-    setDelivery('')
-    setDiscount('')
-    setDraftLines([{ ...EMPTY_LINE }])
-    setIssueError('')
-    setIssueOpen(true)
-  }
-
   const openPayment = (inv: InvoiceRow) => {
     setPaying(inv)
     setPayAmount(inv.balance)
@@ -473,28 +452,31 @@ export default function InvoicesPage() {
     setVoidError('')
   }
 
-  const updateLine = (idx: number, patch: Partial<DraftLine>) => {
-    setDraftLines((prev) => prev.map((line, i) => (i === idx ? { ...line, ...patch } : line)))
-  }
-
-  const issueInvoice = async () => {
+  const issueInvoice = async (payload: InvoiceBuilderPayload) => {
     setBusy(true)
-    setIssueError('')
     try {
-      const lines = draftLines.map((line) => ({
-        description: line.description,
-        unitPrice: line.unitPrice,
-        quantity: Number.parseInt(line.quantity, 10),
-      }))
       const created = await adminFetch<{ success: boolean; id: string; number: string }>('/api/admin/invoices', {
         method: 'POST',
-        body: JSON.stringify({ customerName, customerPhone, businessType, deliveryCharge: delivery, discount, lines }),
+        body: JSON.stringify(payload),
       })
       setIssueOpen(false)
       say(`Issued ${created.number}`)
+      setSelected({
+        id: created.id,
+        number: created.number,
+        customer_name: payload.customerName,
+        issued_at: new Date().toISOString(),
+        voided_by: null,
+        voided_at: null,
+        void_reason: null,
+        total: '0.00',
+        paid: '0.00',
+        balance: '0.00',
+        quotation_number: null,
+      })
       reload()
     } catch (e) {
-      setIssueError(e instanceof Error ? e.message : 'Could not issue the invoice')
+      say(e instanceof Error ? e.message : 'Could not issue the invoice')
     } finally {
       setBusy(false)
     }
@@ -586,13 +568,27 @@ export default function InvoicesPage() {
   if (loading && !data) return <Spinner />
   if (error && !data) return <ErrorState message={error} onRetry={reload} />
 
+  if (issueOpen) {
+    return (
+      <>
+        <InvoiceBuilder
+          catalog={catalogItems}
+          busy={busy}
+          onClose={() => setIssueOpen(false)}
+          onSubmit={issueInvoice}
+        />
+        <Toast toast={toast} />
+      </>
+    )
+  }
+
   return (
     <Page>
       <PageHeader
         title="Invoices"
         sub="Gap-free KN invoices, payments, voids and reversals (no tax until D12). Payments and reversals update the selected account."
       >
-        <Button icon={Plus} onClick={openIssue}>
+        <Button icon={Plus} onClick={() => setIssueOpen(true)}>
           Issue invoice
         </Button>
       </PageHeader>
@@ -628,8 +624,8 @@ export default function InvoicesPage() {
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 p-5 pb-4">
           <CardHeader title="All invoices" sub={`${filtered.length} of ${invoices.length}`} />
-          <div className="flex flex-wrap items-center gap-2.5">
-            <SearchInput value={search} onChange={setSearch} placeholder="Search KN number or customer…" className="w-64" />
+          <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+            <SearchInput value={search} onChange={setSearch} placeholder="Search KN number or customer…" className="w-full sm:w-64" />
             <Segmented
               id="invoice-status"
               label="Filter invoices"
@@ -650,84 +646,139 @@ export default function InvoicesPage() {
         ) : filtered.length === 0 ? (
           <EmptyState icon={FileText}>No invoices match these filters.</EmptyState>
         ) : (
-          <div className={tableCls.wrap}>
-            <table className={tableCls.table}>
-              <thead className={tableCls.head}>
-                <tr>
-                  <th className={tableCls.th}>Number</th>
-                  <th className={tableCls.th}>Customer</th>
-                  <th className={tableCls.th}>Issued</th>
-                  <th className={tableCls.th}>Status</th>
-                  <th className={`${tableCls.th} text-right`}>Total</th>
-                  <th className={`${tableCls.th} text-right`}>Paid</th>
-                  <th className={`${tableCls.th} text-right`}>Balance</th>
-                  <th className={tableCls.th}>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((inv) => {
-                  const st = invoiceStatus(inv)
-                  const isVoided = inv.voided_at !== null
-                  const balanceCents = fromDbNumeric(inv.balance)
-                  const paidCents = fromDbNumeric(inv.paid)
-                  const actions: RowAction[] = [
-                    { label: 'View details & payments', onSelect: () => setSelected(inv) },
-                    { label: 'Open in Google Docs', onSelect: () => void openDoc(inv.id) },
-                    { label: 'Download PDF', onSelect: () => downloadDocument(invoicePath(inv.id), 'pdf') },
-                    { label: 'Download Word', onSelect: () => downloadDocument(invoicePath(inv.id), 'word') },
-                  ]
-                  if (!isVoided && balanceCents > BigInt(0)) {
-                    actions.push({ label: 'Record payment', tone: 'ok', onSelect: () => openPayment(inv) })
-                  }
-                  if (!isVoided && paidCents === BigInt(0)) {
-                    actions.push({ label: 'Void invoice', tone: 'bad', onSelect: () => openVoid(inv) })
-                  }
+          <>
+            <ul className="space-y-2.5 px-4 pb-4 md:hidden">
+              {filtered.map((inv) => {
+                const st = invoiceStatus(inv)
+                const isVoided = inv.voided_at !== null
+                const balanceCents = fromDbNumeric(inv.balance)
+                const paidCents = fromDbNumeric(inv.paid)
+                const actions: RowAction[] = [
+                  { label: 'View details & payments', onSelect: () => setSelected(inv) },
+                  { label: 'Open in Google Docs', onSelect: () => void openDoc(inv.id) },
+                  { label: 'Download PDF', onSelect: () => downloadDocument(invoicePath(inv.id), 'pdf') },
+                  { label: 'Download Word', onSelect: () => downloadDocument(invoicePath(inv.id), 'word') },
+                ]
+                if (!isVoided && balanceCents > BigInt(0)) {
+                  actions.push({ label: 'Record payment', tone: 'ok', onSelect: () => openPayment(inv) })
+                }
+                if (!isVoided && paidCents === BigInt(0)) {
+                  actions.push({ label: 'Void invoice', tone: 'bad', onSelect: () => openVoid(inv) })
+                }
 
-                  return (
-                    <tr key={inv.id} className={tableCls.row}>
-                      <td className="px-5 py-3.5 whitespace-nowrap">
+                return (
+                  <li key={inv.id} className="rounded-2xl bg-surface p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
                         <button
                           type="button"
                           onClick={() => setSelected(inv)}
-                          className="font-mono font-semibold text-accent hover:underline"
+                          className="font-mono text-sm font-semibold text-accent hover:underline"
                         >
                           {inv.number}
                         </button>
-                      </td>
-                      <td className="px-5 py-3.5 max-w-[260px]">
-                        <div className="font-medium text-foreground">{inv.customer_name}</div>
+                        <p className="mt-0.5 font-medium text-foreground">{inv.customer_name}</p>
                         {inv.void_reason && (
-                          <div className="mt-0.5 text-xs text-bad truncate" title={inv.void_reason}>
+                          <p className="mt-0.5 text-xs text-bad truncate" title={inv.void_reason}>
                             Voided: {inv.void_reason}
-                          </div>
+                          </p>
                         )}
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                        {fmtColombo(inv.issued_at)}
-                      </td>
-                      <td className="px-5 py-3.5">
+                      </div>
+                      <RowMenu label={`Actions for ${inv.number}`} actions={actions} />
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
                         <Badge className={st.style}>{st.label}</Badge>
-                      </td>
-                      <td className="px-5 py-3.5 text-right tabular-nums text-muted-foreground whitespace-nowrap">
-                        {fmtMoney(inv.total)}
-                      </td>
-                      <td className="px-5 py-3.5 text-right tabular-nums text-muted-foreground whitespace-nowrap">
-                        {fmtMoney(inv.paid)}
-                      </td>
-                      <td className="px-5 py-3.5 text-right tabular-nums font-semibold whitespace-nowrap">
-                        {fmtMoney(inv.balance)}
-                      </td>
-                      <td className="px-3 py-3.5 text-right">
-                        <RowMenu label={`Actions for ${inv.number}`} actions={actions} />
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <span className="text-xs text-muted-foreground">{fmtColombo(inv.issued_at)}</span>
+                      </div>
+                      <div className="text-right tabular-nums">
+                        <span className="text-xs text-muted-foreground">Bal </span>
+                        <span className="font-semibold text-foreground">{fmtMoney(inv.balance)}</span>
+                      </div>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+            <div className={`hidden md:block ${tableCls.wrap}`}>
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Number</th>
+                    <th className={tableCls.th}>Customer</th>
+                    <th className={tableCls.th}>Issued</th>
+                    <th className={tableCls.th}>Status</th>
+                    <th className={`${tableCls.th} text-right`}>Total</th>
+                    <th className={`${tableCls.th} text-right`}>Paid</th>
+                    <th className={`${tableCls.th} text-right`}>Balance</th>
+                    <th className={tableCls.th}>
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((inv) => {
+                    const st = invoiceStatus(inv)
+                    const isVoided = inv.voided_at !== null
+                    const balanceCents = fromDbNumeric(inv.balance)
+                    const paidCents = fromDbNumeric(inv.paid)
+                    const actions: RowAction[] = [
+                      { label: 'View details & payments', onSelect: () => setSelected(inv) },
+                      { label: 'Open in Google Docs', onSelect: () => void openDoc(inv.id) },
+                      { label: 'Download PDF', onSelect: () => downloadDocument(invoicePath(inv.id), 'pdf') },
+                      { label: 'Download Word', onSelect: () => downloadDocument(invoicePath(inv.id), 'word') },
+                    ]
+                    if (!isVoided && balanceCents > BigInt(0)) {
+                      actions.push({ label: 'Record payment', tone: 'ok', onSelect: () => openPayment(inv) })
+                    }
+                    if (!isVoided && paidCents === BigInt(0)) {
+                      actions.push({ label: 'Void invoice', tone: 'bad', onSelect: () => openVoid(inv) })
+                    }
+
+                    return (
+                      <tr key={inv.id} className={tableCls.row}>
+                        <td className="px-5 py-3.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setSelected(inv)}
+                            className="font-mono font-semibold text-accent hover:underline"
+                          >
+                            {inv.number}
+                          </button>
+                        </td>
+                        <td className="px-5 py-3.5 max-w-[260px]">
+                          <div className="font-medium text-foreground">{inv.customer_name}</div>
+                          {inv.void_reason && (
+                            <div className="mt-0.5 text-xs text-bad truncate" title={inv.void_reason}>
+                              Voided: {inv.void_reason}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
+                          {fmtColombo(inv.issued_at)}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <Badge className={st.style}>{st.label}</Badge>
+                        </td>
+                        <td className="px-5 py-3.5 text-right tabular-nums text-muted-foreground whitespace-nowrap">
+                          {fmtMoney(inv.total)}
+                        </td>
+                        <td className="px-5 py-3.5 text-right tabular-nums text-muted-foreground whitespace-nowrap">
+                          {fmtMoney(inv.paid)}
+                        </td>
+                        <td className="px-5 py-3.5 text-right tabular-nums font-semibold whitespace-nowrap">
+                          {fmtMoney(inv.balance)}
+                        </td>
+                        <td className="px-3 py-3.5 text-right">
+                          <RowMenu label={`Actions for ${inv.number}`} actions={actions} />
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
@@ -748,142 +799,6 @@ export default function InvoicesPage() {
           }}
         />
       )}
-
-      <Modal open={issueOpen} onClose={() => setIssueOpen(false)} title="Issue invoice" width="max-w-2xl">
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void issueInvoice()
-          }}
-        >
-          <Field label="Customer name">
-            <Input value={customerName} onChange={setCustomerName} placeholder="e.g. City Mart (Pvt) Ltd" autoFocus />
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Contact number">
-              <Input type="tel" value={customerPhone} onChange={setCustomerPhone} placeholder="074 123 4567" />
-            </Field>
-            <Field label="Business type">
-              <Input value={businessType} onChange={setBusinessType} placeholder="Bookshop" />
-            </Field>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[13px] font-medium text-muted-foreground">Lines</p>
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={Plus}
-                onClick={() => setDraftLines((prev) => [...prev, { ...EMPTY_LINE }])}
-              >
-                Add line
-              </Button>
-            </div>
-
-            {draftLines.map((line, idx) => (
-              <div key={idx} className="space-y-2.5 rounded-2xl bg-surface p-3.5">
-                {catalogItems.length > 0 && (
-                  <Field label={`Catalog preset (optional, line ${idx + 1})`}>
-                    <Select
-                      value=""
-                      onChange={(codeOrId) => {
-                        const item = catalogItems.find((c) => c.id === codeOrId)
-                        if (!item) return
-                        updateLine(idx, {
-                          description: item.item_condition ? `${item.name} (${item.item_condition})` : item.name,
-                          unitPrice: item.price,
-                        })
-                      }}
-                    >
-                      <option value="">Choose a catalog item to fill…</option>
-                      {catalogItems.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name} — {fmtMoney(item.price)}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                )}
-                <div className="grid gap-3 sm:grid-cols-12">
-                  <div className="sm:col-span-6">
-                    <Field label="Description">
-                      <Input
-                        value={line.description}
-                        onChange={(v) => updateLine(idx, { description: v })}
-                        placeholder="Kodernet POS Pro Offline"
-                      />
-                    </Field>
-                  </div>
-                  <div className="sm:col-span-3">
-                    <Field label="Unit price (Rs.)">
-                      <Input
-                        value={line.unitPrice}
-                        onChange={(v) => updateLine(idx, { unitPrice: v })}
-                        placeholder="80,000.00"
-                      />
-                    </Field>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <Field label="Qty">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={100000}
-                        value={line.quantity}
-                        onChange={(v) => updateLine(idx, { quantity: v })}
-                      />
-                    </Field>
-                  </div>
-                  <div className="flex items-end justify-end sm:col-span-1">
-                    {draftLines.length > 1 && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={Trash2}
-                        onClick={() => setDraftLines((prev) => prev.filter((_, i) => i !== idx))}
-                      >
-                        <span className="sr-only">Remove line</span>
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Delivery charge (Rs.)">
-              <Input value={delivery} onChange={setDelivery} placeholder="0" />
-            </Field>
-            <Field label="Discount (Rs.)">
-              <Input value={discount} onChange={setDiscount} placeholder="0" />
-            </Field>
-          </div>
-
-          <div className="flex items-center justify-between rounded-2xl bg-accent-soft px-4 py-3 text-sm">
-            <span className="font-medium text-foreground">Invoice total (no tax)</span>
-            <span className="text-lg font-semibold tabular-nums text-foreground">
-              {previewTotal(draftLines, delivery, discount)}
-            </span>
-          </div>
-
-          {issueError && (
-            <p role="alert" className="text-sm text-bad">
-              {issueError}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setIssueOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy || !customerName.trim()}>
-              {busy ? 'Issuing…' : 'Issue invoice'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
 
       <Modal open={paying !== null} onClose={() => setPaying(null)} title={`Record payment for ${paying?.number ?? ''}`}>
         {paying && (

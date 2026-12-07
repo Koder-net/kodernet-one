@@ -22,6 +22,7 @@ import {
   tableCls,
 } from '@/components/ui'
 import { fmtColombo, fmtMoney } from '@/lib/format.ts'
+import { ProductThumb } from '@/components/ProductThumb'
 
 interface Item {
   id: string
@@ -137,8 +138,28 @@ function ItemHistory({ item }: { item: Item }) {
   if (loading && !data) return <RowsLoading />
   if (error) return <ErrorState message={error} onRetry={reload} />
   return (
-    <div className="-mx-6">
-      <HistoryTable rows={data?.history ?? []} showName={false} />
+    <div className="space-y-4">
+      <div className="flex items-center gap-3.5 rounded-2xl bg-surface p-3.5">
+        <ProductThumb name={item.name} kind={item.kind} size="md" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              className={
+                item.kind === 'software'
+                  ? 'text-accent bg-accent-soft'
+                  : 'text-muted-foreground bg-faint/15'
+              }
+            >
+              {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
+            </Badge>
+            <span className="text-sm font-semibold tabular-nums text-foreground">{fmtMoney(item.price)}</span>
+          </div>
+          {item.description && <p className="mt-1 text-xs text-muted-foreground">{item.description}</p>}
+        </div>
+      </div>
+      <div className="-mx-6">
+        <HistoryTable rows={data?.history ?? []} showName={false} />
+      </div>
     </div>
   )
 }
@@ -214,57 +235,101 @@ export default function CatalogPage() {
           {items.length === 0 ? (
             <EmptyState icon={BookOpen}>No items yet. Check the sheet, then import it.</EmptyState>
           ) : (
-            <div className={tableCls.wrap}>
-              <table className={tableCls.table}>
-                <thead className={tableCls.head}>
-                  <tr>
-                    <th className={tableCls.th}>Item</th>
-                    <th className={tableCls.th}>Kind</th>
-                    <th className={`${tableCls.th} text-right`}>Price</th>
-                    <th className={tableCls.th}>Updated</th>
-                    <th className={tableCls.th}>
-                      <span className="sr-only">History</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((item) => (
-                    <tr key={item.id} className={tableCls.row}>
-                      <td className="px-5 py-3.5 max-w-[360px]">
-                        <div className="font-medium text-foreground">{item.name}</div>
+            <>
+              <ul className="space-y-2.5 px-4 pb-4 md:hidden">
+                {shown.map((item) => (
+                  <li key={item.id} className="rounded-2xl bg-surface p-3.5">
+                    <div className="flex items-start gap-3">
+                      <ProductThumb name={item.name} kind={item.kind} size="md" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-medium leading-snug text-foreground">{item.name}</p>
+                          <span className="flex-none text-sm font-semibold tabular-nums whitespace-nowrap text-foreground">
+                            {fmtMoney(item.price)}
+                          </span>
+                        </div>
                         {item.description && (
-                          <div className="mt-0.5 text-xs text-faint line-clamp-2" title={item.description}>
-                            {item.description}
-                          </div>
+                          <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{item.description}</p>
                         )}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <Badge
-                          className={
-                            item.kind === 'software'
-                              ? 'text-accent bg-accent-soft'
-                              : 'text-muted-foreground bg-faint/15'
-                          }
-                        >
-                          {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
-                        </Badge>
-                      </td>
-                      <td className="px-5 py-3.5 text-right tabular-nums font-semibold whitespace-nowrap">
-                        {fmtMoney(item.price)}
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                        {fmtColombo(item.updated_at)}
-                      </td>
-                      <td className="px-3 py-3.5 text-right">
-                        <Button size="sm" variant="ghost" icon={History} onClick={() => setSelected(item)}>
-                          History
-                        </Button>
-                      </td>
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge
+                              className={
+                                item.kind === 'software'
+                                  ? 'text-accent bg-accent-soft'
+                                  : 'text-muted-foreground bg-faint/15'
+                              }
+                            >
+                              {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
+                            </Badge>
+                            <span className="text-xs text-muted-foreground">{fmtColombo(item.updated_at)}</span>
+                          </div>
+                          <Button size="sm" variant="ghost" icon={History} onClick={() => setSelected(item)} className="h-10 px-3">
+                            History
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className={`hidden md:block ${tableCls.wrap}`}>
+                <table className={tableCls.table}>
+                  <thead className={tableCls.head}>
+                    <tr>
+                      <th className={tableCls.th}>Item</th>
+                      <th className={tableCls.th}>Kind</th>
+                      <th className={`${tableCls.th} text-right`}>Price</th>
+                      <th className={tableCls.th}>Updated</th>
+                      <th className={tableCls.th}>
+                        <span className="sr-only">History</span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {shown.map((item) => (
+                      <tr key={item.id} className={tableCls.row}>
+                        <td className="px-5 py-3.5 max-w-[380px]">
+                          <div className="flex items-center gap-3.5">
+                            <ProductThumb name={item.name} kind={item.kind} size="sm" />
+                            <div className="min-w-0">
+                              <div className="font-medium text-foreground">{item.name}</div>
+                              {item.description && (
+                                <div className="mt-0.5 text-xs text-faint line-clamp-2" title={item.description}>
+                                  {item.description}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <Badge
+                            className={
+                              item.kind === 'software'
+                                ? 'text-accent bg-accent-soft'
+                                : 'text-muted-foreground bg-faint/15'
+                            }
+                          >
+                            {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
+                          </Badge>
+                        </td>
+                        <td className="px-5 py-3.5 text-right tabular-nums font-semibold whitespace-nowrap">
+                          {fmtMoney(item.price)}
+                        </td>
+                        <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
+                          {fmtColombo(item.updated_at)}
+                        </td>
+                        <td className="px-3 py-3.5 text-right">
+                          <Button size="sm" variant="ghost" icon={History} onClick={() => setSelected(item)}>
+                            History
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Card>
 

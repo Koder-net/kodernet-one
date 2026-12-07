@@ -27,6 +27,7 @@ import {
 } from '@/components/ui'
 import { fmtColombo, fmtDate, fmtMoney } from '@/lib/format.ts'
 import { colomboDate } from '@/lib/input.ts'
+import { ProductThumb } from '@/components/ProductThumb'
 
 interface Supplier {
   id: string
@@ -78,16 +79,19 @@ function PriceHistoryCard({
   const latest = history.length > 0 ? history[history.length - 1] : null
 
   return (
-    <Card className="overflow-hidden xl:col-span-8">
+    <Card className="overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 p-5 pb-4">
-        <CardHeader
-          title={item ? itemLabel(item) : 'Supplier price history'}
-          sub={
-            item
-              ? `Selling price ${fmtMoney(item.price)} · ${history.length} dated ${history.length === 1 ? 'entry' : 'entries'}${latest ? ` · latest ${fmtMoney(latest.price)} from ${latest.supplier}` : ''}`
-              : 'Import hardware items in the catalog first to track supplier prices.'
-          }
-        />
+        <div className="flex min-w-0 flex-1 items-start gap-3.5">
+          {item && <ProductThumb name={item.name} kind={item.kind} size="md" />}
+          <CardHeader
+            title={item ? itemLabel(item) : 'Supplier price history'}
+            sub={
+              item
+                ? `Selling price ${fmtMoney(item.price)} · ${history.length} dated ${history.length === 1 ? 'entry' : 'entries'}${latest ? ` · latest ${fmtMoney(latest.price)} from ${latest.supplier}` : ''}`
+                : 'Import hardware items in the catalog first to track supplier prices.'
+            }
+          />
+        </div>
         {item && (
           <Button size="sm" variant="secondary" icon={Plus} disabled={!canRecord} onClick={onRecord}>
             Record price
@@ -110,40 +114,62 @@ function PriceHistoryCard({
           No supplier prices recorded for this item yet.
         </EmptyState>
       ) : (
-        <div className={tableCls.wrap}>
-          <table className={tableCls.table}>
-            <thead className={tableCls.head}>
-              <tr>
-                <th className={tableCls.th}>Price date</th>
-                <th className={tableCls.th}>Supplier</th>
-                <th className={`${tableCls.th} text-right`}>Supplier price</th>
-                <th className={tableCls.th}>Recorded</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((row, idx) => {
-                const isLatest = idx === history.length - 1
-                return (
-                  <tr key={row.id} className={tableCls.row}>
-                    <td className="px-5 py-3.5 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-2 text-foreground">
-                        {fmtDate(row.priced_on)}
-                        {isLatest && <Badge className="bg-accent-soft text-accent">Latest</Badge>}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5 font-medium text-foreground">{row.supplier}</td>
-                    <td className="px-5 py-3.5 text-right tabular-nums font-semibold whitespace-nowrap">
-                      {fmtMoney(row.price)}
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                      {fmtColombo(row.created_at)}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <ul className="space-y-2.5 px-4 pb-4 md:hidden">
+            {history.map((row, idx) => {
+              const isLatest = idx === history.length - 1
+              return (
+                <li key={row.id} className="rounded-2xl bg-surface p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground">{row.supplier}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Price date {fmtDate(row.priced_on)}</p>
+                    </div>
+                    <span className="flex-none font-semibold tabular-nums text-foreground">{fmtMoney(row.price)}</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    {isLatest ? <Badge className="bg-accent-soft text-accent">Latest</Badge> : <span />}
+                    <span className="text-xs text-muted-foreground">Recorded {fmtColombo(row.created_at)}</span>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          <div className={`hidden md:block ${tableCls.wrap}`}>
+            <table className={tableCls.table}>
+              <thead className={tableCls.head}>
+                <tr>
+                  <th className={tableCls.th}>Price date</th>
+                  <th className={tableCls.th}>Supplier</th>
+                  <th className={`${tableCls.th} text-right`}>Supplier price</th>
+                  <th className={tableCls.th}>Recorded</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((row, idx) => {
+                  const isLatest = idx === history.length - 1
+                  return (
+                    <tr key={row.id} className={tableCls.row}>
+                      <td className="px-5 py-3.5 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-2 text-foreground">
+                          {fmtDate(row.priced_on)}
+                          {isLatest && <Badge className="bg-accent-soft text-accent">Latest</Badge>}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5 font-medium text-foreground">{row.supplier}</td>
+                      <td className="px-5 py-3.5 text-right tabular-nums font-semibold whitespace-nowrap">
+                        {fmtMoney(row.price)}
+                      </td>
+                      <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
+                        {fmtColombo(row.created_at)}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </Card>
   )
@@ -253,6 +279,7 @@ export default function SuppliersPage() {
   }
 
   const canRecord = suppliers.length > 0 && hardwareItems.length > 0
+  const modalItem = hardwareItems.find((item) => item.id === priceItemId) ?? null
 
   return (
     <Page>
@@ -273,7 +300,7 @@ export default function SuppliersPage() {
         </Button>
       </PageHeader>
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
         <StatCard
           hero
           label="Suppliers"
@@ -287,12 +314,14 @@ export default function SuppliersPage() {
           sub="From the price catalog"
           icon={Package}
         />
-        <StatCard
-          label="Selected item"
-          value={activeItem ? fmtMoney(activeItem.price) : '—'}
-          sub={activeItem ? `${itemLabel(activeItem)} selling price` : 'No hardware items imported'}
-          icon={CalendarDays}
-        />
+        <div className="sm:col-span-2 lg:col-span-1">
+          <StatCard
+            label="Selected item"
+            value={activeItem ? fmtMoney(activeItem.price) : '—'}
+            sub={activeItem ? `${itemLabel(activeItem)} selling price` : 'No hardware items imported'}
+            icon={CalendarDays}
+          />
+        </div>
       </div>
 
       <div className="grid gap-3 sm:gap-4 xl:grid-cols-12">
@@ -308,58 +337,112 @@ export default function SuppliersPage() {
           ) : filteredSuppliers.length === 0 ? (
             <EmptyState icon={Truck}>No suppliers match that filter.</EmptyState>
           ) : (
-            <div className={tableCls.wrap}>
-              <table className={tableCls.table}>
-                <thead className={tableCls.head}>
-                  <tr>
-                    <th className={tableCls.th}>Supplier</th>
-                    <th className={tableCls.th}>Added</th>
-                    <th className={tableCls.th}>
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredSuppliers.map((s) => (
-                    <tr key={s.id} className={tableCls.row}>
-                      <td className="px-5 py-3 font-medium text-foreground">{s.name}</td>
-                      <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                        {fmtDate(s.created_at)}
-                      </td>
-                      <td className="px-3 py-3 text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={hardwareItems.length === 0}
-                          onClick={() => openPriceModal(s.id)}
-                        >
-                          Add price
-                        </Button>
-                      </td>
+            <>
+              <ul className="space-y-2 px-4 pb-4 md:hidden">
+                {filteredSuppliers.map((s) => (
+                  <li key={s.id} className="flex items-center justify-between gap-3 rounded-2xl bg-surface p-3.5">
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground truncate">{s.name}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Added {fmtDate(s.created_at)}</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={hardwareItems.length === 0}
+                      onClick={() => openPriceModal(s.id)}
+                      className="h-10 flex-none"
+                    >
+                      Add price
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              <div className={`hidden md:block ${tableCls.wrap}`}>
+                <table className={tableCls.table}>
+                  <thead className={tableCls.head}>
+                    <tr>
+                      <th className={tableCls.th}>Supplier</th>
+                      <th className={tableCls.th}>Added</th>
+                      <th className={tableCls.th}>
+                        <span className="sr-only">Actions</span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {filteredSuppliers.map((s) => (
+                      <tr key={s.id} className={tableCls.row}>
+                        <td className="px-5 py-3 font-medium text-foreground">{s.name}</td>
+                        <td className="px-5 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                          {fmtDate(s.created_at)}
+                        </td>
+                        <td className="px-3 py-3 text-right">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={hardwareItems.length === 0}
+                            onClick={() => openPriceModal(s.id)}
+                          >
+                            Add price
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Card>
 
-        <div className="space-y-3 sm:space-y-4 xl:col-span-8">
+        <div className="min-w-0 space-y-3 sm:space-y-4 xl:col-span-8">
           {hardwareItems.length > 0 && (
-            <Card className="p-5">
-              <Field label="Hardware item" hint="Prices are returned in date order. Wrong prices are corrected by adding a newer row.">
-                <Select
-                  value={activeItem?.id ?? ''}
-                  onChange={setSelectedItemId}
-                  ariaLabel="Select hardware item"
+            <Card className="space-y-4 p-4 sm:p-5">
+              <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center">
+                {activeItem && <ProductThumb name={activeItem.name} kind={activeItem.kind} size="lg" descriptiveAlt />}
+                <Field
+                  label="Hardware item"
+                  hint="Prices are returned in date order. Wrong prices are corrected by adding a newer row."
+                  className="min-w-0 flex-1"
                 >
-                  {hardwareItems.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {itemLabel(item)} — {fmtMoney(item.price)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+                  <Select
+                    value={activeItem?.id ?? ''}
+                    onChange={setSelectedItemId}
+                    ariaLabel="Select hardware item"
+                  >
+                    {hardwareItems.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {itemLabel(item)} — {fmtMoney(item.price)}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <div className="scroll-thin flex gap-2 overflow-x-auto pb-1">
+                {hardwareItems.map((item) => {
+                  const isActive = item.id === activeItem?.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedItemId(item.id)}
+                      aria-pressed={isActive}
+                      className={`flex min-h-[52px] w-[195px] flex-none items-center gap-2.5 rounded-2xl p-2 text-left transition-colors ${
+                        isActive
+                          ? 'bg-accent-soft ring-2 ring-inset ring-accent'
+                          : 'bg-surface ring-1 ring-inset ring-border hover:ring-accent'
+                      }`}
+                    >
+                      <ProductThumb name={item.name} kind={item.kind} size="sm" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-medium text-foreground">{item.name}</span>
+                        <span className="block text-[11px] tabular-nums text-muted-foreground">
+                          {fmtMoney(item.price)}
+                        </span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
             </Card>
           )}
 
@@ -422,15 +505,18 @@ export default function SuppliersPage() {
               ))}
             </Select>
           </Field>
-          <Field label="Hardware item">
-            <Select value={priceItemId} onChange={setPriceItemId}>
-              {hardwareItems.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {itemLabel(item)}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <div className="flex items-end gap-3">
+            {modalItem && <ProductThumb name={modalItem.name} kind={modalItem.kind} size="md" />}
+            <Field label="Hardware item" className="min-w-0 flex-1">
+              <Select value={priceItemId} onChange={setPriceItemId}>
+                {hardwareItems.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {itemLabel(item)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Supplier price (Rs.)" hint='Text such as "42,500" or "42,500.00"'>
               <Input

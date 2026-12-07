@@ -24,6 +24,7 @@
   --surface: #f4f6f4;
   --card: #fdfdfc;
   --field: #f4f6f4;
+  --studio: #f4f6f4;
   --foreground: #141b16;
   --muted-foreground: #5d665f;
   --faint: #6e7770;
@@ -56,6 +57,7 @@
   --surface: #111712;
   --card: #172019;
   --field: #111712;
+  --studio: #eef2ee;
   --foreground: #e7eee9;
   --muted-foreground: #9ba69f;
   --faint: #86918a;
@@ -88,6 +90,7 @@
   --color-surface: var(--surface);
   --color-card: var(--card);
   --color-field: var(--field);
+  --color-studio: var(--studio);
   --color-foreground: var(--foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-faint: var(--faint);

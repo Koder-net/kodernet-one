@@ -51,6 +51,7 @@ import {
 import { type QuotationStatus, type QuoteDiscountInput } from '@/lib/sales/quotation.ts'
 import { QuotationBuilder, type CatalogItemOption, type QuotationPayload } from './builder'
 import { ConvertModal } from './convert'
+import { ProductThumb } from '@/components/ProductThumb'
 
 interface QuotationSummaryRow {
   id: string
@@ -188,7 +189,23 @@ function QuotationDetailModal({
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-border">
+          <div className="space-y-2 sm:hidden">
+            {detail.lines.map((line) => (
+              <div key={line.lineNo} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
+                <ProductThumb name={line.itemName} size="sm" hideIfMissing />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium leading-snug text-foreground">{line.itemName}</p>
+                  <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                    {line.quantity} × {fmtMoney(line.unitPrice)}
+                    {line.discount.kind !== 'none' && ` · Disc ${fmtMoney(line.discountAmount)}`}
+                  </p>
+                </div>
+                <span className="flex-none font-semibold tabular-nums text-foreground">{fmtMoney(line.netAmount)}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className={`hidden sm:block overflow-hidden rounded-2xl border border-border ${tableCls.wrap}`}>
             <table className={tableCls.table}>
               <thead className={tableCls.head}>
                 <tr>
@@ -202,7 +219,12 @@ function QuotationDetailModal({
               <tbody>
                 {detail.lines.map((line) => (
                   <tr key={line.lineNo} className={tableCls.row}>
-                    <td className="px-4 py-3 text-foreground">{line.itemName}</td>
+                    <td className="px-4 py-3 text-foreground">
+                      <div className="flex items-center gap-3">
+                        <ProductThumb name={line.itemName} size="xs" hideIfMissing />
+                        <span className="min-w-0">{line.itemName}</span>
+                      </div>
+                    </td>
                     <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
                       {fmtMoney(line.unitPrice)}
                     </td>
@@ -684,8 +706,8 @@ export default function QuotationsPage() {
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 p-5 pb-4">
           <CardHeader title="All quotations" sub={`${filtered.length} of ${quotations.length}`} />
-          <div className="flex flex-wrap items-center gap-2.5">
-            <SearchInput value={search} onChange={setSearch} placeholder="Search customer…" className="w-60" />
+          <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+            <SearchInput value={search} onChange={setSearch} placeholder="Search customer…" className="w-full sm:w-60" />
             <Segmented
               id="quotation-status"
               label="Filter quotations"
@@ -710,25 +732,12 @@ export default function QuotationsPage() {
         ) : filtered.length === 0 ? (
           <EmptyState icon={ClipboardList}>No quotations match these filters.</EmptyState>
         ) : (
-          <div className={tableCls.wrap}>
-            <table className={tableCls.table}>
-              <thead className={tableCls.head}>
-                <tr>
-                  <th className={tableCls.th}>Customer</th>
-                  <th className={tableCls.th}>Status</th>
-                  <th className={tableCls.th}>Lines</th>
-                  <th className={tableCls.th}>Valid until</th>
-                  <th className={`${tableCls.th} text-right`}>Total</th>
-                  <th className={tableCls.th}>Updated</th>
-                  <th className={tableCls.th}>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((q) => (
-                  <tr key={q.id} className={tableCls.row}>
-                    <td className="px-5 py-3.5 max-w-[260px]">
+          <>
+            <ul className="space-y-2.5 px-4 pb-4 md:hidden">
+              {filtered.map((q) => (
+                <li key={q.id} className="rounded-2xl bg-surface p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
                       <button
                         type="button"
                         onClick={() => setViewingId(q.id)}
@@ -742,28 +751,77 @@ export default function QuotationsPage() {
                           {[q.customerPhone, q.customerEmail].filter(Boolean).join(' · ')}
                         </p>
                       )}
-                    </td>
-                    <td className="px-5 py-3.5">
+                    </div>
+                    <RowMenu label={`Actions for ${q.customerName}`} actions={rowActions(q)} />
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Badge className={STATUS_BADGE[q.status].style}>{STATUS_BADGE[q.status].label}</Badge>
-                    </td>
-                    <td className="px-5 py-3.5 tabular-nums text-muted-foreground">{q.lineCount}</td>
-                    <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                      {q.validUntil ? fmtDate(q.validUntil) : '—'}
-                    </td>
-                    <td className="px-5 py-3.5 text-right font-semibold tabular-nums whitespace-nowrap">
-                      {fmtMoney(q.total)}
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                      {fmtDate(q.issuedAt ?? q.updatedAt)}
-                    </td>
-                    <td className="px-3 py-3.5 text-right">
-                      <RowMenu label={`Actions for ${q.customerName}`} actions={rowActions(q)} />
-                    </td>
+                      <span className="text-xs text-muted-foreground">
+                        {q.lineCount} {q.lineCount === 1 ? 'line' : 'lines'}
+                        {q.validUntil ? ` · Valid ${fmtDate(q.validUntil)}` : ''}
+                      </span>
+                    </div>
+                    <span className="font-semibold tabular-nums text-foreground">{fmtMoney(q.total)}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className={`hidden md:block ${tableCls.wrap}`}>
+              <table className={tableCls.table}>
+                <thead className={tableCls.head}>
+                  <tr>
+                    <th className={tableCls.th}>Customer</th>
+                    <th className={tableCls.th}>Status</th>
+                    <th className={tableCls.th}>Lines</th>
+                    <th className={tableCls.th}>Valid until</th>
+                    <th className={`${tableCls.th} text-right`}>Total</th>
+                    <th className={tableCls.th}>Updated</th>
+                    <th className={tableCls.th}>
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filtered.map((q) => (
+                    <tr key={q.id} className={tableCls.row}>
+                      <td className="px-5 py-3.5 max-w-[260px]">
+                        <button
+                          type="button"
+                          onClick={() => setViewingId(q.id)}
+                          className="text-left font-medium text-foreground hover:underline"
+                        >
+                          {q.customerName}
+                        </button>
+                        {q.number && <span className="ml-2 text-xs tabular-nums text-faint">#{q.number}</span>}
+                        {(q.customerPhone || q.customerEmail) && (
+                          <p className="mt-0.5 text-xs text-muted-foreground truncate">
+                            {[q.customerPhone, q.customerEmail].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <Badge className={STATUS_BADGE[q.status].style}>{STATUS_BADGE[q.status].label}</Badge>
+                      </td>
+                      <td className="px-5 py-3.5 tabular-nums text-muted-foreground">{q.lineCount}</td>
+                      <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
+                        {q.validUntil ? fmtDate(q.validUntil) : '—'}
+                      </td>
+                      <td className="px-5 py-3.5 text-right font-semibold tabular-nums whitespace-nowrap">
+                        {fmtMoney(q.total)}
+                      </td>
+                      <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
+                        {fmtDate(q.issuedAt ?? q.updatedAt)}
+                      </td>
+                      <td className="px-3 py-3.5 text-right">
+                        <RowMenu label={`Actions for ${q.customerName}`} actions={rowActions(q)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 

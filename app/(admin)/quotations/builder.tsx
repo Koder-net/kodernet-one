@@ -3,8 +3,14 @@
 // The quotation screen (QT6): catalog tiles on the left, tapped like a POS, and
 // the customer and amounts on the right. Tapping a tile again adds one more.
 import { useState } from 'react'
-import { ArrowLeft, Minus, Package, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, EmptyState, Field, Input, Page, PageHeader, SearchInput, Segmented, Select } from '@/components/ui'
+import { ArrowLeft, Minus, Plus, Trash2 } from 'lucide-react'
+import { Button, Card, Field, Input, Page, PageHeader, Select } from '@/components/ui'
+import {
+  CatalogTilePicker,
+  MobileBuilderSummaryBar,
+  type CatalogItemOption,
+} from '@/components/CatalogTilePicker'
+import { ProductThumb } from '@/components/ProductThumb'
 import { fmtMoney } from '@/lib/format.ts'
 import { colomboDate } from '@/lib/input.ts'
 import { formatRs, fromDbNumeric } from '@/lib/money.ts'
@@ -15,14 +21,7 @@ import {
   type QuoteDiscountInput,
 } from '@/lib/sales/quotation.ts'
 
-export interface CatalogItemOption {
-  id: string
-  code: string
-  kind: 'software' | 'hardware'
-  name: string
-  item_condition: 'new' | 'used' | null
-  price: string
-}
+export type { CatalogItemOption }
 
 export interface QuotationPayload {
   customerName: string
@@ -63,10 +62,6 @@ interface CartLine {
   discountKind: DiscountKind
   discountValue: string
 }
-
-type KindFilter = 'all' | 'software' | 'hardware'
-
-const KIND_LABEL = { software: 'Software', hardware: 'Hardware' } as const
 
 function toDiscountPayload(kind: DiscountKind, value: string): QuoteDiscountInput {
   if (kind === 'percent') return { kind: 'percent', percent: value.trim() }
@@ -130,28 +125,6 @@ function previewTotals(
   })
 }
 
-function ItemTile({ item, count, onAdd }: { item: CatalogItemOption; count: number; onAdd: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onAdd}
-      aria-label={`Add ${item.name}, ${fmtMoney(item.price)}${count ? `, ${count} added` : ''}`}
-      className={`relative flex min-h-[112px] flex-col rounded-2xl bg-card p-3.5 text-left shadow-card ring-inset transition-[transform,box-shadow] duration-150 select-none active:scale-[0.96] ${
-        count ? 'ring-2 ring-accent' : 'ring-1 ring-border hover:ring-accent'
-      }`}
-    >
-      <span className="pr-7 text-[13px] font-medium leading-snug">{item.name}</span>
-      {item.item_condition === 'used' && <span className="mt-1 text-[11px] font-semibold text-warn">Used</span>}
-      <span className="mt-auto pt-2 text-sm font-semibold tabular-nums">{fmtMoney(item.price)}</span>
-      {count > 0 && (
-        <span className="btn-primary absolute right-2 top-2 grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-semibold tabular-nums">
-          {count}
-        </span>
-      )}
-    </button>
-  )
-}
-
 export function QuotationBuilder({
   editing,
   catalog,
@@ -176,8 +149,6 @@ export function QuotationBuilder({
       discountValue: discountValueOf(line.discount),
     }))
   )
-  const [search, setSearch] = useState('')
-  const [kind, setKind] = useState<KindFilter>('all')
   const [customerName, setCustomerName] = useState(editing?.customerName ?? '')
   const [customerPhone, setCustomerPhone] = useState(editing?.customerPhone ?? '')
   const [businessType, setBusinessType] = useState(editing?.businessType ?? '')
@@ -198,11 +169,6 @@ export function QuotationBuilder({
   const taxRate = editing?.taxRate ?? '0'
   const quoteDiscount = discountValue.trim() ? toDiscountPayload(discountKind, discountValue) : { kind: 'none' as const }
   const preview = lines.length ? previewTotals(itemById, lines, quoteDiscount, delivery, advance, taxRate) : null
-
-  const query = search.trim().toLowerCase()
-  const shown = catalog.filter(
-    (item) => (kind === 'all' || item.kind === kind) && (!query || item.name.toLowerCase().includes(query))
-  )
 
   const countOf = (itemId: string) =>
     lines.reduce((sum, line) => (line.itemId === itemId ? sum + (Number(line.quantity) || 0) : sum), 0)
@@ -267,6 +233,7 @@ export function QuotationBuilder({
 
   const totals = preview?.ok ? preview.value : null
   const zero = BigInt(0)
+  const totalUnits = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0)
 
   return (
     <Page>
@@ -276,51 +243,28 @@ export function QuotationBuilder({
         </Button>
       </PageHeader>
 
+      <MobileBuilderSummaryBar
+        totalUnits={totalUnits}
+        totalText={totals ? formatRs(totals.balanceCents) : 'Check amounts'}
+        actionLabel="Review quote"
+        targetId="quote-summary"
+      />
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start xl:grid-cols-[minmax(0,1fr)_400px]">
-        <div className="min-w-0 space-y-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <SearchInput value={search} onChange={setSearch} placeholder="Search items…" className="min-w-[220px] flex-1" />
-            <Segmented
-              id="builder-kind"
-              label="Show items"
-              value={kind}
-              onChange={setKind}
-              options={[
-                { id: 'all', label: 'All' },
-                { id: 'software', label: 'Software' },
-                { id: 'hardware', label: 'Hardware' },
-              ]}
-            />
-          </div>
+        <CatalogTilePicker
+          id="builder-kind"
+          catalog={catalog}
+          countOf={countOf}
+          onAdd={(item) => add(item.id)}
+        />
 
-          {catalog.length === 0 ? (
-            <EmptyState icon={Package}>The catalog has no items yet. Import prices in Catalog first.</EmptyState>
-          ) : shown.length === 0 ? (
-            <EmptyState icon={Package}>No items match this search.</EmptyState>
-          ) : (
-            (['software', 'hardware'] as const).map((group) => {
-              const items = shown.filter((item) => item.kind === group)
-              if (items.length === 0) return null
-              return (
-                <section key={group} className="space-y-2">
-                  <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{KIND_LABEL[group]}</h2>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
-                    {items.map((item) => (
-                      <ItemTile key={item.id} item={item} count={countOf(item.id)} onAdd={() => add(item.id)} />
-                    ))}
-                  </div>
-                </section>
-              )
-            })
-          )}
-        </div>
-
+        <div id="quote-summary" className="scroll-mt-4">
         <Card className="space-y-4 p-4 sm:p-5">
           <div className="grid gap-3">
             <Field label="Customer name">
               <Input value={customerName} onChange={(v) => { setCustomerName(v); setTouched(true) }} placeholder="Mr. Priyantha" />
             </Field>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Contact number">
                 <Input type="tel" value={customerPhone} onChange={setCustomerPhone} placeholder="074 123 4567" />
               </Field>
@@ -332,13 +276,13 @@ export function QuotationBuilder({
               type="button"
               aria-expanded={more}
               onClick={() => setMore(!more)}
-              className="justify-self-start text-xs font-medium text-accent hover:underline"
+              className="min-h-[36px] justify-self-start text-xs font-medium text-accent hover:underline"
             >
               {more ? 'Fewer details' : 'Email, valid until, notes'}
             </button>
             {more && (
               <>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field label="Email">
                     <Input type="email" value={customerEmail} onChange={setCustomerEmail} placeholder="shop@example.com" />
                   </Field>
@@ -364,13 +308,16 @@ export function QuotationBuilder({
                   return (
                     <li key={line.key} className="space-y-2 py-2.5">
                       <div className="flex items-start justify-between gap-3 text-sm">
-                        <span className="min-w-0 font-medium leading-snug">{name}</span>
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <ProductThumb name={name} kind={item?.kind} size="xs" hideIfMissing />
+                          <span className="min-w-0 font-medium leading-snug">{name}</span>
+                        </div>
                         <span className="flex-none font-semibold tabular-nums">
                           {totals ? formatRs(totals.lines[index].netCents) : item ? fmtMoney(item.price) : '—'}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <Button variant="secondary" size="sm" onClick={() => step(line.key, -1)}>
+                        <Button variant="secondary" size="sm" onClick={() => step(line.key, -1)} className="h-10 sm:h-8">
                           <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                           <span className="sr-only">One fewer {name}</span>
                         </Button>
@@ -378,19 +325,19 @@ export function QuotationBuilder({
                           value={line.quantity}
                           onChange={(v) => update(line.key, { quantity: v.replace(/\D/g, '') })}
                           ariaLabel={`Quantity of ${name}`}
-                          className="h-8! w-14 text-center tabular-nums"
+                          className="h-10! sm:h-8! w-14 text-center tabular-nums"
                         />
-                        <Button variant="secondary" size="sm" onClick={() => step(line.key, 1)}>
+                        <Button variant="secondary" size="sm" onClick={() => step(line.key, 1)} className="h-10 sm:h-8">
                           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                           <span className="sr-only">One more {name}</span>
                         </Button>
                         <span className="ml-auto" />
                         {line.discountKind === 'none' && (
-                          <Button variant="ghost" size="sm" onClick={() => update(line.key, { discountKind: 'fixed' })}>
+                          <Button variant="ghost" size="sm" onClick={() => update(line.key, { discountKind: 'fixed' })} className="h-10 sm:h-8">
                             Discount
                           </Button>
                         )}
-                        <Button variant="ghost" size="sm" onClick={() => change(lines.filter((entry) => entry.key !== line.key))}>
+                        <Button variant="ghost" size="sm" onClick={() => change(lines.filter((entry) => entry.key !== line.key))} className="h-10 sm:h-8">
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           <span className="sr-only">Remove {name}</span>
                         </Button>
@@ -401,7 +348,7 @@ export function QuotationBuilder({
                             value={line.discountKind}
                             ariaLabel={`Discount type for ${name}`}
                             onChange={(v) => update(line.key, { discountKind: v as DiscountKind, discountValue: v === 'none' ? '' : line.discountValue })}
-                            className="h-8!"
+                            className="h-10! sm:h-8!"
                           >
                             <option value="fixed">Rs. off</option>
                             <option value="percent">% off</option>
@@ -412,7 +359,7 @@ export function QuotationBuilder({
                             onChange={(v) => update(line.key, { discountValue: v })}
                             ariaLabel={`Discount for ${name}`}
                             placeholder="0"
-                            className="h-8! w-full"
+                            className="h-10! sm:h-8! w-full"
                           />
                         </div>
                       )}
@@ -423,7 +370,7 @@ export function QuotationBuilder({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3 border-t border-border pt-3">
+          <div className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2">
             <Field label="Delivery charge (Rs.)">
               <Input value={delivery} onChange={(v) => { setDelivery(v); setTouched(true) }} placeholder="0" />
             </Field>
@@ -488,6 +435,7 @@ export function QuotationBuilder({
             </Button>
           </div>
         </Card>
+        </div>
       </div>
     </Page>
   )
