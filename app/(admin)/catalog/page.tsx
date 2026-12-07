@@ -23,7 +23,9 @@ import {
   Field,
   Input,
   Modal,
+  RowMenu,
   SearchInput,
+  Select,
   Spinner,
   RowsLoading,
   EmptyState,
@@ -35,10 +37,11 @@ import {
   Toast,
   useToast,
   tableCls,
+  type RowAction,
 } from '@/components/ui'
 import { fmtColombo, fmtMoney } from '@/lib/format.ts'
 import { formatRs, fromDbNumeric, toDbNumeric } from '@/lib/money.ts'
-import { computePackageRetailCents } from '@/lib/catalog/packages.ts'
+import { computePackageRetailCents, formatPackageSummary } from '@/lib/catalog/packages.ts'
 import { ProductThumb } from '@/components/ProductThumb'
 
 interface PackageIncludedItem {
@@ -100,6 +103,45 @@ interface ImportAnswer {
     unchanged: number
     notInSheet: string[]
   }
+}
+
+function kindBadgeClass(kind: Item['kind']): string {
+  if (kind === 'package') return 'text-info bg-info/12'
+  if (kind === 'software') return 'text-accent bg-accent-soft'
+  return 'text-muted-foreground bg-faint/15'
+}
+
+/** Avoids repeating the auto-generated package summary when item chips are rendered below. */
+function customDescriptionOf(item: Item): string {
+  if (!item.description) return ''
+  if (item.kind === 'package' && item.packageItems && item.packageItems.length > 0) {
+    if (item.description.trim() === formatPackageSummary(item.packageItems).trim()) {
+      return ''
+    }
+  }
+  return item.description
+}
+
+function PackageItemList({
+  items,
+  surfaceClass,
+}: {
+  items: PackageIncludedItem[]
+  surfaceClass: string
+}) {
+  if (items.length === 0) return null
+  return (
+    <ul className="mt-2 flex flex-wrap gap-1.5">
+      {items.map((sub) => (
+        <li
+          key={sub.itemId}
+          className={`max-w-full rounded-lg px-2 py-1 text-[11px] leading-snug text-muted-foreground ${surfaceClass}`}
+        >
+          <span className="font-medium text-foreground">{sub.quantity}×</span> {sub.name}
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 function IssueList({ issues }: { issues: Issue[] }) {
@@ -170,13 +212,7 @@ function ItemHistory({ item }: { item: Item }) {
         <ProductThumb name={item.name} kind={item.kind} size="md" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              className={
-                item.kind === 'software'
-                  ? 'text-accent bg-accent-soft'
-                  : 'text-muted-foreground bg-faint/15'
-              }
-            >
+            <Badge className={kindBadgeClass(item.kind)}>
               {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
             </Badge>
             <span className="text-sm font-semibold tabular-nums text-foreground">{fmtMoney(item.price)}</span>
@@ -191,29 +227,143 @@ function ItemHistory({ item }: { item: Item }) {
   )
 }
 
-function kindBadgeClass(kind: Item['kind']): string {
-  if (kind === 'package') return 'text-info bg-info/12'
-  if (kind === 'software') return 'text-accent bg-accent-soft'
-  return 'text-muted-foreground bg-faint/15'
+function ProductModal({
+  editing,
+  onClose,
+  onSaved,
+}: {
+  editing: Item | null
+  onClose: () => void
+  onSaved: (message: string) => void
+}) {
+  const [name, setName] = useState(editing?.name ?? '')
+  const [kind, setKind] = useState<'software' | 'hardware'>(
+    editing?.kind === 'software' ? 'software' : 'hardware',
+  )
+  const [itemCondition, setItemCondition] = useState<'new' | 'used'>(
+    editing?.item_condition === 'used' ? 'used' : 'new',
+  )
+  const [price, setPrice] = useState(editing?.price ?? '')
+  const [description, setDescription] = useState(editing?.description ?? '')
+  const [busy, setBusy] = useState(false)
+  const [errMsg, setErrMsg] = useState('')
+
+  async function submit() {
+    setBusy(true)
+    setErrMsg('')
+    try {
+      const url = editing ? `/api/admin/catalog/items/${encodeURIComponent(editing.id)}` : '/api/admin/catalog/items'
+      const method = editing ? 'PATCH' : 'POST'
+      await adminFetch(url, {
+        method,
+        body: JSON.stringify({
+          name,
+          kind,
+          itemCondition: kind === 'hardware' ? itemCondition : undefined,
+          price,
+          description,
+        }),
+      })
+      onSaved(editing ? `Updated "${name.trim()}"` : `Added "${name.trim()}" to catalog`)
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Could not save product')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={editing ? 'Edit product' : 'New catalog product'} width="max-w-lg">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit()
+        }}
+      >
+        <div className="flex items-center gap-3.5 rounded-2xl bg-surface p-3">
+          <ProductThumb name={name || 'Product'} kind={kind} size="md" />
+          <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">{name.trim() || 'Product preview'}</p>
+            <p className="mt-0.5">
+              {kind === 'hardware'
+                ? 'Hardware images match automatically by product name.'
+                : 'Software packages appear cleanly without a hardware photo.'}
+            </p>
+          </div>
+        </div>
+
+        <Field label="Product name">
+          <Input value={name} onChange={setName} placeholder="e.g. Xprinter 80T Thermal Receipt Printer" autoFocus />
+        </Field>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Kind">
+            <Select value={kind} onChange={(v) => setKind(v as 'software' | 'hardware')}>
+              <option value="hardware">Hardware</option>
+              <option value="software">Software</option>
+            </Select>
+          </Field>
+          {kind === 'hardware' ? (
+            <Field label="Condition">
+              <Select value={itemCondition} onChange={(v) => setItemCondition(v as 'new' | 'used')}>
+                <option value="new">Brand New</option>
+                <option value="used">Used</option>
+              </Select>
+            </Field>
+          ) : (
+            <div />
+          )}
+        </div>
+
+        <Field label="Selling price (Rs.)">
+          <Input value={price} onChange={setPrice} placeholder="12,500.00" />
+        </Field>
+
+        <Field label="Description (optional)">
+          <Input value={description} onChange={setDescription} placeholder="Key specs or included features" />
+        </Field>
+
+        {errMsg && (
+          <p role="alert" className="text-xs font-medium text-bad">
+            {errMsg}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy || !name.trim() || !price.trim()}>
+            {busy ? 'Saving…' : editing ? 'Save changes' : 'Add product'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
 }
 
-function CreatePackageModal({
+function PackageModal({
+  editing,
   catalogItems,
   onClose,
-  onCreated,
+  onSaved,
 }: {
+  editing: Item | null
   catalogItems: Item[]
   onClose: () => void
-  onCreated: (name: string) => void
+  onSaved: (message: string) => void
 }) {
   const baseItems = useMemo(() => catalogItems.filter((i) => i.kind !== 'package'), [catalogItems])
   const itemById = useMemo(() => new Map(baseItems.map((i) => [i.id, i])), [baseItems])
 
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [price, setPrice] = useState('')
+  const [name, setName] = useState(editing?.name ?? '')
+  const [description, setDescription] = useState(() => (editing ? customDescriptionOf(editing) : ''))
+  const [price, setPrice] = useState(editing?.price ?? '')
   const [search, setSearch] = useState('')
-  const [selected, setSelected] = useState<{ itemId: string; quantity: number }[]>([])
+  const [selected, setSelected] = useState<{ itemId: string; quantity: number }[]>(() =>
+    (editing?.packageItems ?? []).map((sub) => ({ itemId: sub.itemId, quantity: sub.quantity })),
+  )
   const [busy, setBusy] = useState(false)
   const [errMsg, setErrMsg] = useState('')
 
@@ -262,8 +412,12 @@ function CreatePackageModal({
     setBusy(true)
     setErrMsg('')
     try {
-      await adminFetch('/api/admin/catalog/packages', {
-        method: 'POST',
+      const url = editing
+        ? `/api/admin/catalog/packages/${encodeURIComponent(editing.id)}`
+        : '/api/admin/catalog/packages'
+      const method = editing ? 'PATCH' : 'POST'
+      await adminFetch(url, {
+        method,
         body: JSON.stringify({
           name,
           description,
@@ -271,16 +425,16 @@ function CreatePackageModal({
           items: selected,
         }),
       })
-      onCreated(name.trim())
+      onSaved(editing ? `Updated package "${name.trim()}"` : `Package "${name.trim()}" added to catalog`)
     } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : 'Could not create package')
+      setErrMsg(e instanceof Error ? e.message : 'Could not save package')
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Modal open onClose={onClose} title="Create catalog package" width="max-w-2xl">
+    <Modal open onClose={onClose} title={editing ? 'Edit catalog package' : 'Create catalog package'} width="max-w-2xl">
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -374,12 +528,12 @@ function CreatePackageModal({
                     </div>
                   </div>
                   <div className="flex flex-none items-center gap-1">
-                    <Button variant="secondary" size="sm" onClick={() => stepQty(entry.itemId, -1)} className="h-9 sm:h-8">
+                    <Button variant="secondary" size="sm" onClick={() => stepQty(entry.itemId, -1)} className="h-10 sm:h-8">
                       <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span className="sr-only">Decrease {item.name}</span>
                     </Button>
                     <span className="w-7 text-center text-xs font-semibold tabular-nums">{entry.quantity}</span>
-                    <Button variant="secondary" size="sm" onClick={() => stepQty(entry.itemId, 1)} className="h-9 sm:h-8">
+                    <Button variant="secondary" size="sm" onClick={() => stepQty(entry.itemId, 1)} className="h-10 sm:h-8">
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       <span className="sr-only">Increase {item.name}</span>
                     </Button>
@@ -387,7 +541,7 @@ function CreatePackageModal({
                       variant="ghost"
                       size="sm"
                       onClick={() => setSelected((prev) => prev.filter((s) => s.itemId !== entry.itemId))}
-                      className="h-9 sm:h-8"
+                      className="h-10 sm:h-8"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span className="sr-only">Remove {item.name}</span>
@@ -410,7 +564,7 @@ function CreatePackageModal({
             Cancel
           </Button>
           <Button type="submit" icon={PackagePlus} disabled={busy || !name.trim() || !price.trim() || selected.length === 0}>
-            {busy ? 'Creating…' : 'Create package'}
+            {busy ? 'Saving…' : editing ? 'Save package' : 'Create package'}
           </Button>
         </div>
       </form>
@@ -418,11 +572,75 @@ function CreatePackageModal({
   )
 }
 
+function DeleteModal({
+  item,
+  onClose,
+  onDeleted,
+}: {
+  item: Item
+  onClose: () => void
+  onDeleted: (name: string) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [errMsg, setErrMsg] = useState('')
+
+  async function confirmDelete() {
+    setBusy(true)
+    setErrMsg('')
+    try {
+      const url =
+        item.kind === 'package'
+          ? `/api/admin/catalog/packages/${encodeURIComponent(item.id)}`
+          : `/api/admin/catalog/items/${encodeURIComponent(item.id)}`
+      await adminFetch(url, { method: 'DELETE' })
+      onDeleted(item.name)
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Could not delete item')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`Delete ${item.kind === 'package' ? 'package' : 'product'}`}>
+      <div className="space-y-4 text-sm">
+        <p className="text-muted-foreground">
+          {item.kind === 'package' ? (
+            <>
+              Remove package <b className="text-foreground">{item.name}</b>? The individual catalog items inside it are kept.
+            </>
+          ) : (
+            <>
+              Remove <b className="text-foreground">{item.name}</b> from the catalog? Items already used in quotations,
+              purchases, stock, supplier prices, or packages cannot be deleted.
+            </>
+          )}
+        </p>
+        {errMsg && (
+          <p role="alert" className="text-xs font-medium text-bad">
+            {errMsg}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="danger" icon={Trash2} onClick={() => void confirmDelete()} disabled={busy}>
+            {busy ? 'Deleting…' : 'Delete'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 export default function CatalogPage() {
   const { data, loading, error, reload } = usePolling<Catalog>('/api/admin/catalog')
-  const [selected, setSelected] = useState<Item | null>(null)
+  const [historyItem, setHistoryItem] = useState<Item | null>(null)
   const [preview, setPreview] = useState<ImportAnswer | null>(null)
-  const [packageOpen, setPackageOpen] = useState(false)
+  const [productModal, setProductModal] = useState<{ open: boolean; editing: Item | null }>({ open: false, editing: null })
+  const [packageModal, setPackageModal] = useState<{ open: boolean; editing: Item | null }>({ open: false, editing: null })
+  const [deletingItem, setDeletingItem] = useState<Item | null>(null)
   const [busy, setBusy] = useState(false)
   const [kind, setKind] = useState<'all' | 'software' | 'hardware' | 'package'>('all')
   const [toast, say] = useToast()
@@ -453,6 +671,27 @@ export default function CatalogPage() {
     }
   }
 
+  function itemActions(item: Item): RowAction[] {
+    const actions: RowAction[] = [
+      {
+        label: item.kind === 'package' ? 'Edit package' : 'Edit product',
+        onSelect: () => {
+          if (item.kind === 'package') setPackageModal({ open: true, editing: item })
+          else setProductModal({ open: true, editing: item })
+        },
+      },
+    ]
+    if (item.kind !== 'package') {
+      actions.push({ label: 'Price history', onSelect: () => setHistoryItem(item) })
+    }
+    actions.push({
+      label: 'Delete',
+      tone: 'bad',
+      onSelect: () => setDeletingItem(item),
+    })
+    return actions
+  }
+
   if (loading && !data) return <Spinner />
   if (error && !data) return <ErrorState message={error} onRetry={reload} />
 
@@ -464,7 +703,7 @@ export default function CatalogPage() {
 
   return (
     <Page>
-      <PageHeader title="Catalog" sub="Selling prices imported from the Google Sheet, plus custom packages.">
+      <PageHeader title="Catalog" sub="Selling prices imported from the Google Sheet, plus custom products and packages.">
         <Button
           variant="secondary"
           icon={Download}
@@ -475,11 +714,18 @@ export default function CatalogPage() {
         </Button>
         <Button
           variant="secondary"
+          icon={Plus}
+          onClick={() => setProductModal({ open: true, editing: null })}
+        >
+          New product
+        </Button>
+        <Button
+          variant="secondary"
           icon={PackagePlus}
           disabled={software + hardware === 0}
-          onClick={() => setPackageOpen(true)}
+          onClick={() => setPackageModal({ open: true, editing: null })}
         >
-          Create package
+          New package
         </Button>
         <Button icon={RefreshCw} onClick={() => runImport(false)} disabled={busy}>
           {busy ? 'Checking…' : 'Check the sheet'}
@@ -504,55 +750,43 @@ export default function CatalogPage() {
             />
           </div>
           {items.length === 0 ? (
-            <EmptyState icon={BookOpen}>No items yet. Check the sheet, then import it.</EmptyState>
+            <EmptyState icon={BookOpen}>No items yet. Add a product or import from the sheet.</EmptyState>
           ) : shown.length === 0 ? (
             <EmptyState icon={Layers}>No items in this category yet.</EmptyState>
           ) : (
             <>
               <ul className="space-y-2.5 px-4 pb-4 md:hidden">
-                {shown.map((item) => (
-                  <li key={item.id} className="rounded-2xl bg-surface p-3.5">
-                    <div className="flex items-start gap-3">
-                      <ProductThumb name={item.name} kind={item.kind} size="md" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="font-medium leading-snug text-foreground">{item.name}</p>
-                          <span className="flex-none text-sm font-semibold tabular-nums whitespace-nowrap text-foreground">
-                            {fmtMoney(item.price)}
-                          </span>
-                        </div>
-                        {item.description && (
-                          <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{item.description}</p>
-                        )}
-                        {item.kind === 'package' && item.packageItems && item.packageItems.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {item.packageItems.map((sub) => (
-                              <span
-                                key={sub.itemId}
-                                className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-0.5 text-[11px] text-muted-foreground"
-                              >
-                                {sub.quantity}× {sub.name}
-                              </span>
-                            ))}
+                {shown.map((item) => {
+                  const desc = customDescriptionOf(item)
+                  return (
+                    <li key={item.id} className="rounded-2xl bg-surface p-3.5">
+                      <div className="flex items-start gap-3">
+                        <ProductThumb name={item.name} kind={item.kind} size="md" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-medium leading-snug text-foreground">{item.name}</p>
+                            <RowMenu label={`Actions for ${item.name}`} actions={itemActions(item)} />
                           </div>
-                        )}
-                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge className={kindBadgeClass(item.kind)}>
-                              {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
-                            </Badge>
-                            <span className="text-xs text-muted-foreground">{fmtColombo(item.updated_at)}</span>
-                          </div>
-                          {item.kind !== 'package' && (
-                            <Button size="sm" variant="ghost" icon={History} onClick={() => setSelected(item)} className="h-10 px-3">
-                              History
-                            </Button>
+                          {desc && <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{desc}</p>}
+                          {item.kind === 'package' && item.packageItems && (
+                            <PackageItemList items={item.packageItems} surfaceClass="bg-card" />
                           )}
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge className={kindBadgeClass(item.kind)}>
+                                {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
+                              </Badge>
+                              <span className="text-xs text-muted-foreground">{fmtColombo(item.updated_at)}</span>
+                            </div>
+                            <span className="text-sm font-semibold tabular-nums whitespace-nowrap text-foreground">
+                              {fmtMoney(item.price)}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </li>
-                ))}
+                    </li>
+                  )
+                })}
               </ul>
               <div className={`hidden md:block ${tableCls.wrap}`}>
                 <table className={tableCls.table}>
@@ -563,58 +797,48 @@ export default function CatalogPage() {
                       <th className={`${tableCls.th} text-right`}>Price</th>
                       <th className={tableCls.th}>Updated</th>
                       <th className={tableCls.th}>
-                        <span className="sr-only">History</span>
+                        <span className="sr-only">Actions</span>
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {shown.map((item) => (
-                      <tr key={item.id} className={tableCls.row}>
-                        <td className="px-5 py-3.5 max-w-[380px]">
-                          <div className="flex items-center gap-3.5">
-                            <ProductThumb name={item.name} kind={item.kind} size="sm" />
-                            <div className="min-w-0">
-                              <div className="font-medium text-foreground">{item.name}</div>
-                              {item.description && (
-                                <div className="mt-0.5 text-xs text-faint line-clamp-2" title={item.description}>
-                                  {item.description}
-                                </div>
-                              )}
-                              {item.kind === 'package' && item.packageItems && item.packageItems.length > 0 && (
-                                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                  {item.packageItems.map((sub) => (
-                                    <span
-                                      key={sub.itemId}
-                                      className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-[11px] text-muted-foreground"
-                                    >
-                                      {sub.quantity}× {sub.name}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
+                    {shown.map((item) => {
+                      const desc = customDescriptionOf(item)
+                      return (
+                        <tr key={item.id} className={tableCls.row}>
+                          <td className="px-5 py-3.5 max-w-[380px]">
+                            <div className="flex items-start gap-3.5">
+                              <ProductThumb name={item.name} kind={item.kind} size="sm" />
+                              <div className="min-w-0 flex-1">
+                                <div className="font-medium text-foreground">{item.name}</div>
+                                {desc && (
+                                  <div className="mt-0.5 text-xs text-faint line-clamp-2" title={desc}>
+                                    {desc}
+                                  </div>
+                                )}
+                                {item.kind === 'package' && item.packageItems && (
+                                  <PackageItemList items={item.packageItems} surfaceClass="bg-surface" />
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <Badge className={kindBadgeClass(item.kind)}>
-                            {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
-                          </Badge>
-                        </td>
-                        <td className="px-5 py-3.5 text-right tabular-nums font-semibold whitespace-nowrap">
-                          {fmtMoney(item.price)}
-                        </td>
-                        <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
-                          {fmtColombo(item.updated_at)}
-                        </td>
-                        <td className="px-3 py-3.5 text-right">
-                          {item.kind !== 'package' && (
-                            <Button size="sm" variant="ghost" icon={History} onClick={() => setSelected(item)}>
-                              History
-                            </Button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <Badge className={kindBadgeClass(item.kind)}>
+                              {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
+                            </Badge>
+                          </td>
+                          <td className="px-5 py-3.5 text-right tabular-nums font-semibold whitespace-nowrap">
+                            {fmtMoney(item.price)}
+                          </td>
+                          <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
+                            {fmtColombo(item.updated_at)}
+                          </td>
+                          <td className="px-3 py-3.5 text-right">
+                            <RowMenu label={`Actions for ${item.name}`} actions={itemActions(item)} />
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -651,17 +875,44 @@ export default function CatalogPage() {
         </div>
       </div>
 
-      <Modal open={selected !== null} onClose={() => setSelected(null)} title={selected?.name ?? ''}>
-        {selected && <ItemHistory item={selected} />}
+      <Modal open={historyItem !== null} onClose={() => setHistoryItem(null)} title={historyItem?.name ?? ''}>
+        {historyItem && <ItemHistory item={historyItem} />}
       </Modal>
 
-      {packageOpen && (
-        <CreatePackageModal
+      {productModal.open && (
+        <ProductModal
+          key={productModal.editing?.id ?? 'new-product'}
+          editing={productModal.editing}
+          onClose={() => setProductModal({ open: false, editing: null })}
+          onSaved={(msg) => {
+            setProductModal({ open: false, editing: null })
+            say(msg)
+            reload()
+          }}
+        />
+      )}
+
+      {packageModal.open && (
+        <PackageModal
+          key={packageModal.editing?.id ?? 'new-package'}
+          editing={packageModal.editing}
           catalogItems={items}
-          onClose={() => setPackageOpen(false)}
-          onCreated={(pkgName) => {
-            setPackageOpen(false)
-            say(`Package "${pkgName}" added to catalog`)
+          onClose={() => setPackageModal({ open: false, editing: null })}
+          onSaved={(msg) => {
+            setPackageModal({ open: false, editing: null })
+            say(msg)
+            reload()
+          }}
+        />
+      )}
+
+      {deletingItem && (
+        <DeleteModal
+          item={deletingItem}
+          onClose={() => setDeletingItem(null)}
+          onDeleted={(name) => {
+            setDeletingItem(null)
+            say(`Deleted "${name}"`)
             reload()
           }}
         />

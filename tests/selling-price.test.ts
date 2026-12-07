@@ -19,8 +19,11 @@ function filesMatching(pattern: RegExp): string[] {
     .filter((name) => pattern.test(readFileSync(new URL(name, root), "utf8")));
 }
 
-test("only the sheet import writes selling prices", () => {
-  assert.deepEqual(filesMatching(/(INSERT\s+INTO|UPDATE)\s+catalog_items\b/i), ["lib/db/catalog-import.ts"]);
+test("only the sheet import and manual catalog admin write selling prices", () => {
+  assert.deepEqual(filesMatching(/(INSERT\s+INTO|UPDATE)\s+catalog_items\b/i), [
+    "lib/db/catalog-import.ts",
+    "lib/db/catalog-items.ts",
+  ]);
 });
 
 test("nothing applies a markup by itself", () => {

@@ -25,9 +25,9 @@ export interface UnifiedCatalogRow {
   packageItems?: CatalogPackageItemRow[];
 }
 
-export type CreatePackageResult =
+export type PackageMutationResult =
   | { ok: true; id: string; code: string }
-  | { ok: false; status: 400 | 409; reason: string };
+  | { ok: false; status: 400 | 404 | 409; reason: string };
 
 /** Lists catalog items (`software`, `hardware`) together with custom `package` bundles. */
 export async function listCatalogWithPackages(client: QueryClient): Promise<UnifiedCatalogRow[]> {
@@ -105,8 +105,8 @@ export function createCatalogPackage(
   client: QueryClient,
   input: NewPackageInput,
   actorId: string,
-): Promise<CreatePackageResult> {
-  return inTransaction(client, "BEGIN", async (): Promise<CreatePackageResult> => {
+): Promise<PackageMutationResult> {
+  return inTransaction(client, "BEGIN", async (): Promise<PackageMutationResult> => {
     const existing = await client.query(
       "SELECT id FROM catalog_packages WHERE code = $1 OR lower(name) = lower($2) LIMIT 1",
       [input.code, input.name],
@@ -142,5 +142,71 @@ export function createCatalogPackage(
     }
 
     return { ok: true, id, code: input.code };
+  });
+}
+
+/** Updates an existing package bundle and replaces its included item rows atomically. */
+export function updateCatalogPackage(
+  client: QueryClient,
+  id: string,
+  input: NewPackageInput,
+): Promise<PackageMutationResult> {
+  return inTransaction(client, "BEGIN", async (): Promise<PackageMutationResult> => {
+    const current = await client.query("SELECT id FROM catalog_packages WHERE id = $1 FOR UPDATE", [id]);
+    if (current.rows.length === 0) {
+      return { ok: false, status: 404, reason: "Package not found" };
+    }
+
+    const existing = await client.query(
+      "SELECT id FROM catalog_packages WHERE (code = $1 OR lower(name) = lower($2)) AND id <> $3 LIMIT 1",
+      [input.code, input.name, id],
+    );
+    if (existing.rows.length > 0) {
+      return { ok: false, status: 409, reason: `Another package named "${input.name}" already exists` };
+    }
+
+    const itemIds = input.items.map((item) => item.itemId);
+    const foundItems = await client.query(
+      "SELECT id FROM catalog_items WHERE id = ANY($1::text[])",
+      [itemIds],
+    );
+    const foundSet = new Set((foundItems.rows as { id: string }[]).map((r) => r.id));
+    if (itemIds.some((itemId) => !foundSet.has(itemId))) {
+      return { ok: false, status: 400, reason: "One or more selected catalog items do not exist" };
+    }
+
+    await client.query(
+      `UPDATE catalog_packages
+       SET code = $2, name = $3, description = $4, price = $5, updated_at = now()
+       WHERE id = $1`,
+      [id, input.code, input.name, input.description, toDbNumeric(input.priceCents)],
+    );
+    await client.query("DELETE FROM catalog_package_items WHERE package_id = $1", [id]);
+
+    for (const entry of input.items) {
+      await client.query(
+        `INSERT INTO catalog_package_items (id, package_id, item_id, quantity)
+         VALUES ($1, $2, $3, $4)`,
+        [randomUUID(), id, entry.itemId, entry.quantity],
+      );
+    }
+
+    return { ok: true, id, code: input.code };
+  });
+}
+
+/** Deletes a catalog package and its included-item rows inside one transaction. */
+export function deleteCatalogPackage(
+  client: QueryClient,
+  id: string,
+): Promise<{ ok: true } | { ok: false; status: 404; reason: string }> {
+  return inTransaction(client, "BEGIN", async () => {
+    const current = await client.query("SELECT id FROM catalog_packages WHERE id = $1 FOR UPDATE", [id]);
+    if (current.rows.length === 0) {
+      return { ok: false as const, status: 404 as const, reason: "Package not found" };
+    }
+    await client.query("DELETE FROM catalog_package_items WHERE package_id = $1", [id]);
+    await client.query("DELETE FROM catalog_packages WHERE id = $1", [id]);
+    return { ok: true as const };
   });
 }
