@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # AGENTS.md — Kodernet One
 
-Version 5 · Last updated 2026-12-05 · Fresh start on the new Next.js app. Database: Aiven PostgreSQL (D21). Driver approved and sheet linked (Q7, Q8).
+Version 6 · Last updated 2026-12-07 · Fresh start on the new Next.js app. Database: Aiven PostgreSQL (D21, production D32). Driver approved and sheet linked (Q7, Q8).
 
 This file is the complete instruction set for every AI agent (Claude Code or any other tool) and every human working in this repository. Read Sections 0 to 7 and Section 11 before you change anything. Tools that read `CLAUDE.md` load this file through `@AGENTS.md`.
 
@@ -29,7 +29,7 @@ This file is living. When you finish a task, update your row in Section 11 and a
 1. Read Sections 0 to 7 and 11 first. Claim your task in Section 11 before you write code.
 2. Build only decisions marked `decided` or `proposed` in Section 4. If your task needs an `open` decision or an unanswered question, set it to `blocked`, add a row to Section 10, and pick another task.
 3. Money is integer cents in code (`bigint`), `NUMERIC(14,2)` in the database, and a string when PostgreSQL returns it, as node-postgres does by default. Never use floats for money (5.1).
-4. Database access is raw SQL to the owner's Aiven PostgreSQL, through the `pg` driver (D30). Pass every value as a parameter. Never build SQL by joining strings. Migrations are idempotent. The database is live and holds real customer data (D32): test handlers inside a transaction you roll back, and leave no test rows behind (5.2).
+4. Database access is raw SQL to the owner's Aiven PostgreSQL, through the `pg` driver (D30). Pass every value as a parameter. Never build SQL by joining strings. Migrations are idempotent. The database is production (D32) and holds real customer data: test handlers inside a transaction you roll back, and leave no test rows behind (5.2).
 5. The six POS endpoints are a frozen contract. Additive changes only (5.3).
 6. Every route except the six POS endpoints checks `isAuthorized(req)` first and returns 401 when it fails. Compare secrets only with `isValidAdminSecret`, never with `===` (5.4).
 7. Never put secrets into code, logs, commits, or this file. That covers `.env*` files, `DATABASE_URL`, `ADMIN_SECRET`, the Google service account JSON, and licence keys (5.8).
@@ -61,7 +61,7 @@ Check this table when you start, and again when you claim a task.
 |---|---|---|
 | Kodernet One app (fresh Next.js app) | GitHub `Koder-net/kodernet-one` (https://github.com/Koder-net/kodernet-one.git), cloned on the owner's computer | Owner-provided. Check `package.json` and the folder layout at Step 0. |
 | License-server app code | https://github.com/Koder-net/pos-license-server.git, at commit `645fd12` or later | Ported (F19). Read it for reference. Do not change the live repo. |
-| Database | The owner's Aiven PostgreSQL database `kodernetone`. Connection string and CA certificate go in `.env.local` | **Live** (D32). It holds real customer licences and installations since the move of 2026-12-06 (L7). There is no separate development database. |
+| Database | The owner's Aiven PostgreSQL database `kodernetone`. Connection string and CA certificate go in `.env.local` | **Production** (D32). It holds real customer licences and installations since the move of 2026-12-06 (L7). There is no separate database for development. |
 | Hosting | Vercel, `https://kodernetone.vercel.app`; `one.kodernet.com` later (D31) | Live. Installed POS builds still call the old server until L8 ships. |
 | Price sheet | Google Sheet "Kodernet POS Prices": https://docs.google.com/spreadsheets/d/1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4/edit?usp=sharing. Its spreadsheet ID goes in `.env.local` as `GOOGLE_SHEETS_SPREADSHEET_ID`. | Source of selling prices (D8). The app reads it through the Sheets API with a service account (Q1, F13). A snapshot is in 2.1. |
 | Kodernet POS desktop app (Electron, SQLite) | https://github.com/Koder-net/kodernet-pos2.0-techshop.git (private, `Koder-net`) | Do not change (D18). |
@@ -109,7 +109,7 @@ Prerequisites:
 
 - Node.js 22.18 or newer. Tests use Node's built-in TypeScript type stripping.
 - npm and Git.
-- The owner's Aiven PostgreSQL development connection string, and the Aiven CA certificate in PEM form.
+- The owner's Aiven PostgreSQL production connection string, and the Aiven CA certificate in PEM form.
 - Claude Code or another coding agent, opened in this folder. `CLAUDE.md` imports this file, so the rules load automatically.
 
 ### Step 0: check the starting point (every new agent does this once)
@@ -137,7 +137,7 @@ Environment variables, in `.env.local` only. This file is never committed.
 
 | Variable | Needed for | Value |
 |---|---|---|
-| `DATABASE_URL` | Any database work | The owner's Aiven connection string for `kodernetone`. Remove any `sslmode=` parameter; the code sets TLS itself (5.2). This database is live (D32): it holds real customer data, so never write test rows into it. |
+| `DATABASE_URL` | Any database work | The owner's Aiven production connection string for `kodernetone`. Remove any `sslmode=` parameter; the code sets TLS itself (5.2). This database is production (D32): it holds real customer data, so never write test rows into it. |
 | `DATABASE_CA_CERT` | Any database work | The Aiven CA certificate as PEM text on one line, with `\n` for line breaks. Never turn certificate checks off. |
 | `ADMIN_SECRET` | Admin login, `/api/setup`, `x-admin-secret` callers | A random value you generate, for example with `openssl rand -hex 32`. Changing it signs everyone out. |
 | `GOOGLE_SHEETS_SPREADSHEET_ID` | Price import (F13) | `1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4` (the ID in the sheet link in Section 2). |
@@ -183,11 +183,11 @@ Status meanings:
 | D18 | The Kodernet POS desktop app is not changed for now. Its fixes come later. | decided | Owner, 2026-12-05 |
 | D19 | Priority: build and finish Kodernet One first. | decided | Owner, 2026-12-05 |
 | D20 | The owner builds and runs Kodernet One on their own computer now. Hosting comes later. | decided | Owner, 2026-12-05 |
-| D21 | Database provider: Aiven for PostgreSQL. The owner has an Aiven development database. | decided | Owner, chat 2026-12-05 |
+| D21 | Database provider: Aiven for PostgreSQL. The database `kodernetone` is production (D32). | decided | Owner, chat 2026-12-05 |
 | D22 | Staff roles: `owner`, `admin`, `staff`. | proposed | Plan §6 (People) |
 | D23 | Kodernet One users: Kodernet staff only (`owner`, `admin`, `staff`; D22); no reseller or partner portal. | decided | Owner, chat 2026-12-05 |
 | D24 | Existing licence migration mapping: store `edition` (`basic`, `pro_offline`, `pro_online`, `pro_max`) separately from payment plan (`lifetime`, `1year`, `6month`). Default legacy keys to `pro_offline` unless tagged otherwise. | decided | Owner, chat 2026-12-05 |
-| D25 | Kodernet One invoice numbers: a prefix, the year, and a sequence, issued only by Kodernet One. | proposed | Plan §10 #15 |
+| D25 | Kodernet One invoice numbers: keep `KN-2026-0001` format (prefix `KN`), issued only by Kodernet One. | decided | Owner, answer to Q13, 2026-12-07 |
 | D26 | Shop storefronts: Kodernet hosts standard Pro Max sites on its Dokploy/VPS under the Rs. 12,500/yr fee (shop pays/owns domain); self-hosted `ecom_url` stays supported. Website hosting stays out of scope of Kodernet One. | decided | Owner, chat 2026-12-05 |
 | D27 | Mobile app: only `D:\KODERNET\pos-mobile-offline-1` exists; there is no second mobile app sharing the Google Cloud project. | decided | Owner, chat 2026-12-05 |
 | D28 | Keep the Android package ID `com.zors.pos.zors_pos_mobile` (and iOS `com.zors.pos.zorsPosMobile`) for Google OAuth and Drive backup continuity. | decided | Owner, chat 2026-12-05 |
@@ -261,7 +261,7 @@ Rules:
 - No `DROP`, `TRUNCATE`, or destructive `ALTER` without an owner decision in Section 4.
 - New tables use `TEXT` primary keys holding `crypto.randomUUID()` values.
 - Timestamps are `TIMESTAMPTZ`, stored in UTC and displayed in `Asia/Colombo`.
-- The database is live (D32). Real shops depend on `licenses`, `installations` and `commands`, so a migration that rewrites or drops data needs an owner decision in Section 4 first. Record every run in your ledger row.
+- The database is production (D32). Migrations run against the production database through `POST /api/setup`, and each run is recorded in your ledger row. Real shops depend on `licenses`, `installations` and `commands`, so a migration that rewrites or drops data needs an owner decision in Section 4 first.
 - To try a route handler, run it on one connection inside a transaction you roll back (Section 12). Never leave a test licence, installation or command behind.
 
 ### 5.3 POS contract (frozen)
@@ -381,7 +381,7 @@ A task is done when all of these are true:
 - `npm test` passes, and any new pure logic has tests.
 - `npm run lint` and `npx tsc --noEmit` report no new errors in the files you touched.
 - For a route or page change, `npm run build` passes, or your ledger row says why it could not run.
-- For a migration change, the migration test passes. `POST /api/setup` ran twice against the development database, with both results recorded.
+- For a migration change, the migration test passes. `POST /api/setup` ran twice against the production database, with both results recorded.
 - Money follows 5.1. No secrets were added. Personal data follows 5.8.
 - For a change to a POS endpoint, the L1 contract tests pass, or your row says why they do not exist yet.
 - Your ledger row is updated.
@@ -477,6 +477,14 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | FN4 | Dashboard: profit by product line for a chosen month. | FN3 | — | Renders from FN3. |
 | FN5 | Expenses and accounts admin pages. Decide whether approving an expense or taking a payment moves an account. | FN1, FN2 | — | Owner to write. |
 
+### Deferred, low priority (owner, 2026-12-07)
+
+| ID | Task | Needs | Blocked by | Done when |
+|---|---|---|---|---|
+| F25 | Replace `ADMIN_SECRET` with a random value of at least 64 characters. The owner does this in Vercel and `.env.local` together, because it signs everyone out. | — | Q19 | The owner confirms the change. |
+| F26 | `/api/register` sends customer IP addresses to `ip-api.com` over plain HTTP. Fix it when the owner picks an option: a provider over HTTPS, or no lookup. | F22 | Q11 | The chosen option is implemented and L1 contract tests pass (or updated with owner approval). |
+| F27 | Staff roles are not enforced. Any signed-in account can delete licences, send device commands and run setup. This must be fixed before any staff account is created (F8). | F8 | Q12 | Role enforcement is implemented across admin routes before any staff account is created, with tests. |
+
 Not scheduled: desktop POS fixes (D18), mobile sync (D17 means no licence work; sync needs its own decision), shop website management (D26).
 
 ## 9. Architecture and file map
@@ -537,7 +545,7 @@ Open:
 
 | ID | Question | Answer |
 |---|---|---|
-| Q19 | `ADMIN_SECRET` is 8 characters long. Section 3 asks for a random value such as `openssl rand -hex 32` (64 characters). It is now the break-glass sign-in, the `x-admin-secret` header and the session signing key on a public Vercel site that can lock and unlock customer machines, so a short value can be guessed. Replace it with a 64-character one? Changing it signs everyone out and must be updated in Vercel and in `.env.local` together. | |
+| Q19 | `ADMIN_SECRET` is 8 characters long. Section 3 asks for a random value such as `openssl rand -hex 32` (64 characters). It is now the break-glass sign-in, the `x-admin-secret` header and the session signing key on a public Vercel site that can lock and unlock customer machines, so a short value can be guessed. Replace it with a 64-character one? Changing it signs everyone out and must be updated in Vercel and in `.env.local` together. Priority: low (owner, 2026-12-07): fix later | |
 
 Answered:
 
@@ -549,8 +557,8 @@ Answered:
 | Q7 | Approve `pg` (node-postgres) as a runtime dependency, with `@types/pg` as a development dependency, for raw SQL to Aiven. | Approved 2026-12-05. See 5.9 and D30. |
 | Q8 | Link to the Google Sheet "Kodernet POS Prices". | https://docs.google.com/spreadsheets/d/1_Sn0hVoYInDBjPbBTYrezpkhfy6ajYY230HO2nIVtq4/edit?usp=sharing (Section 2). The ID goes in `.env.local`. |
 | Q9 | Where should agents work? | Owner, chat 2026-12-05: everything stays inside `D:\KODERNET\kodernet-one`, on the `main` branch only. No separate folders (git worktrees) and no other branches. Sections 6.2 and 6.4 were rewritten to match, with the owner's approval. |
-| Q11 | `/api/register` (ported from the license server) sends each customer machine's IP address to `ip-api.com` over unencrypted HTTP. Keep it, replace it, or remove it? IP addresses are personal data (5.8). | Owner, chat 2026-12-05: Option C — keep as-is (`http://ip-api.com` unchanged). |
-| Q12 | What may each staff role (D22) do? Built so far: only owners and admins manage accounts, and only an owner touches an owner account. Every signed-in role can use the rest, including deleting licences, sending device commands and running setup. Since FN1, only owners, admins and `ADMIN_SECRET` approve or reverse an expense. | Owner, chat 2026-12-05: implement staff permissions later; currently no staff (just owner and friend). |
+| Q11 | `/api/register` (ported from the license server) sends each customer machine's IP address to `ip-api.com` over unencrypted HTTP. Keep it, replace it, or remove it? IP addresses are personal data (5.8). Priority: low (owner, 2026-12-07): fix later | Owner, chat 2026-12-05: Option C — keep as-is (`http://ip-api.com` unchanged). |
+| Q12 | What may each staff role (D22) do? Built so far: only owners and admins manage accounts, and only an owner touches an owner account. Every signed-in role can use the rest, including deleting licences, sending device commands and running setup. Since FN1, only owners, admins and `ADMIN_SECRET` approve or reverse an expense. Priority: low (owner, 2026-12-07): fix later | Owner, chat 2026-12-05: implement staff permissions later; currently no staff (just owner and friend). |
 | Q13 | Invoice numbers (D25): S1 issues `KN-2026-0001`. Is `KN` the prefix you want? Answer before the first real invoice: issued numbers do not change. | Owner, chat 2026-12-05: keep `KN-2026-0001` format (prefix `KN`). |
 | Q14 | Approve `motion` and `lucide-react` as runtime dependencies for the admin UI redesign (F24)? | Owner, chat 2026-12-05: yes, install `motion` and `lucide-react`. |
 | Q15 | FN5: Should approving an expense or recording an invoice payment automatically post a transaction to a selected account, or keep them manual/separate? Currently accounts move only through manual transactions (FN2). | Owner, chat 2026-12-05: yes — approving an expense or recording an invoice payment automatically posts a transaction to a selected account. |
@@ -613,6 +621,7 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | L7 | ready | claude-code-2026-12-06-a | 2026-12-06 03:40 | `lib/licensing/legacy-import.ts`, `lib/db/legacy-import.ts`, `app/api/admin/legacy-import/route.ts`, `tests/legacy-import.test.ts`, `.env.example`, `AGENTS.md` | `npm run check` (207 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build`: exit 0. Dry run against the live old database: 3,326 rows planned, target row counts unchanged afterwards. Real handlers run against the imported rows inside a rolled-back transaction: all 6 unexpired bound licences answered `valid=true` with a signed token, the 2 already-expired ones `expired=true` (as the old server also answers), another machine's fingerprint and an unknown key refused, an unused key activated, and 0 plaintext keys left. Route: 401 without auth, 204 `OPTIONS`. Committed through the route 2026-12-06 03:36 UTC: 15 licences, 12 installations, 9 stats, 21 POS users, 9 branches, 444 daily rows, 2,707 logs, 17 commands, 92 old audit rows. A repeat run added 0 audit rows. | Keys are hashed on the way in (L2): `licenses.key` holds a `sha256:` reference, `key_hash` the digest, `key_preview` a mask. All 15 are `BAKE-` keys and became `pro_offline`, the D24 default, because none carries an edition tag — **the owner still has to set the real edition per licence**. 46 plaintext keys inside the old `admin_audit` rows were masked (F12). Old history is added as new rows marked `actor_id = 'legacy-server'`, never over Kodernet One's own 40 rows. The 1 pending command (#30, a message from September) came across and will be delivered on that machine's next heartbeat. 2 licences are already past `expires_at`. Ids are preserved and the sequences moved past them. The old server is still live and still taking heartbeats, so run the move again at cutover. `LEGACY_DATABASE_URL` was passed on the command line only, never written to a file. Nothing in the old database was changed. |
 | L9 | ready | claude-code-2026-12-06-a | 2026-12-06 03:55 | `lib/licensing/server-address.ts`, `app/api/{validate,heartbeat}/route.ts`, `tests/server-address.test.ts`, `.env.example`, `AGENTS.md` | `npm run check` (210 tests, 0 lint errors, 0 warnings, tsc exit 0) and `npm run build`: exit 0. All 43 L1 contract tests still pass: the field is absent unless `POS_SERVER_URL` is set, so no fixture changed. Run against the live migrated data with the variable set: all 8 bound licences, the 2 expired ones included, carried `server_url`. | Additive only (5.3). `parseServerAddress` takes an HTTPS origin and refuses plain HTTP, credentials, a path, a query or a fragment, because every POS in the fleet follows this value. It is on every validate answer, so even a refused or expired machine learns the new address. Nothing is set on the host yet: the owner sets `POS_SERVER_URL` in Vercel when `one.kodernet.com` is live. |
 | FN4 | done | antigravity-2026-12-05-a | 2026-12-05 20:49 | `lib/db/profit.ts`, `app/api/admin/profit/route.ts`, `app/(admin)/page.tsx`, `tests/profit-db.test.ts`, `AGENTS.md` | `npm run check` (195 tests incl. DB profit aggregation test, 0 lint errors/warnings, tsc exit 0) and `npm run build` (54/54 static pages incl. `/` and `/api/admin/profit`): exit 0. `FN4_HTTP_LIVE_DB_OK`: `GET /api/admin/profit` returned `401` unauth, `400` bad month, `200` with 5 product lines (`2026-12`) against `kodernetone`, `204` `OPTIONS`. | Wired FN3 monthly profit report into `loadMonthlyProfitReport`, `/api/admin/profit?month=YYYY-MM`, and the Dashboard (`/`) Profit by Product Line panel with month selector and D11 open receivables card. Marked `done` under owner's standing permission. |
+| M1 | ready | antigravity-2026-12-07-a | 2026-12-07 06:15 | `AGENTS.md` | `git status`: clean on `main`. `npm test` on `main`: 210/210 passed (exit 0). `git diff --stat`: only `AGENTS.md` changed. Search for `development database`: no hit describes `kodernetone` as a development database. | Owner approved edits to Sections 0–7, 4, 8, 10, 11, 12 in the M1 task request (2026-12-07), and instructed working directly on `main` (deleted temporary worktree `../kodernet-one-M1` and branch `task/M1`). Updated header to Version 6, marked database as production (D32) across Sections 0, 2, 3, 4 (D21), 5.2, 7, 12; added low-priority notes to Q11/Q12/Q19; added Section 8 rows `F25` (Q19), `F26` (Q11), `F27` (Q12) under `Deferred, low priority (owner, 2026-12-07)`; moved D25 to `decided` from Q13; added Section 12 lesson. |
 
 ### 11.2 Archive
 
@@ -663,7 +672,7 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - The `pg` driver reads a `DATE` column as local midnight, which can show the day before. Select it as `column::text` (HW1).
 - Statements that must succeed together take a client from `getPool()` and use `inTransaction` (`lib/db/transaction.ts`). The `sql` tag may use a different connection for each call (HW1, S1).
 - Invoice numbers have no gaps only because the counter and the invoice share a transaction and no invoice is ever deleted. Keep both true (S1).
-- Route handlers can be tried against the development database without leaving rows: run them on one connection inside a transaction that is rolled back (turn inner BEGIN and COMMIT into savepoints), replacing `lib/db.ts` and `next/headers` with a module hook.
+- Route handlers can be tried against the production database without leaving rows: run them on one connection inside a transaction that is rolled back (turn inner BEGIN and COMMIT into savepoints), replacing `lib/db.ts` and `next/headers` with a module hook.
 - `components/ui` is a folder since F24 (`components/ui/index.tsx`), so `@/components/ui` imports still work. Shared pieces (Page, Card, StatCard, Button, Field, Modal, Segmented, RowMenu, Toast, `tableCls`) live there; use them before writing new markup (F24).
 - Colours come only from the theme tokens in `app/globals.css` (`bg-card`, `text-muted-foreground`, `text-ok`, `bg-bad/12` and so on), defined for light (`:root`) and `.dark`. Do not use raw `gray-*`, `blue-*` or hex classes, or one theme breaks. Charts read `var(--chart-n)` (F24).
 - The theme is a `dark` class on `<html>`, set before paint by the script in `app/layout.tsx` from `localStorage` key `kn-theme`, else the system setting (F24).
@@ -685,6 +694,7 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - A parameter used both as an inserted value and in a comparison needs an explicit cast (`$1::text`), or PostgreSQL refuses with 42P08 `inconsistent types deduced for parameter` (L7).
 - Something unrelated was already listening on port 3100 on the owner's machine, and a dev server that fails with `EADDRINUSE` leaves `curl` talking to that other server, which answers 404 for new routes. Wait for the route's own 401 before trusting a local run (L7).
 - Under Next.js 16 `cacheComponents`, Client Components must not call `new Date()` in initial render/`useState` initializers (fails `next build` prerender on `/`); default empty state on mount and resolve Colombo current month/date on the server API instead (FN4).
+- The Aiven database `kodernetone` has been production since 2026-12-06 (D32), and there is no development database (M1).
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 
