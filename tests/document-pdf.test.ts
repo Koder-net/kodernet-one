@@ -1,21 +1,21 @@
-// QT4: Quote PDF generation matching QT1 totals and strict filename characters.
+// QT4, QT7: the PDF matches QT1 totals, and filenames hold only safe characters.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildQuotationDetail } from "../lib/db/quotations.ts";
 import { calculateQuote } from "../lib/sales/quotation.ts";
-import { buildQuotePdfTotals, renderQuotationPdfBytes, sanitizeQuoteFilename } from "../lib/sales/quotation-pdf.ts";
-import { formatRs } from "../lib/money.ts";
+import { renderDocumentPdfBytes, sanitizeDocumentFilename } from "../lib/sales/document-pdf.ts";
+import { buildQuotationContent, formatLkr } from "../lib/sales/document-content.ts";
 
-test("sanitizeQuoteFilename restricts characters to letters, digits, spaces, dot, underscore, hyphen", () => {
-  const filename = sanitizeQuoteFilename('Café & Sons / Colombo: *Retail* "2026" 😀', "abc-1234-def");
+test("sanitizeDocumentFilename restricts characters to letters, digits, spaces, dot, underscore, hyphen", () => {
+  const filename = sanitizeDocumentFilename("Quotation", 'Café & Sons / Colombo: *Retail* "2026" 😀', "abc-1234-def");
   assert.match(filename, /^[A-Za-z0-9 ._-]+\.pdf$/);
   assert.equal(filename.endsWith(".pdf"), true);
 
-  const emptySafe = sanitizeQuoteFilename("///???", "");
+  const emptySafe = sanitizeDocumentFilename("Invoice", "///???", "");
   assert.match(emptySafe, /^[A-Za-z0-9 ._-]+\.pdf$/);
 });
 
-test("PDF totals match QT1 calculateQuote output and include tax only when non-zero", () => {
+test("PDF amounts match QT1 calculateQuote output and include tax only when non-zero", () => {
   const header = {
     id: "12345678-aaaa-bbbb-cccc-1234567890ab",
     status: "issued" as const,
@@ -66,16 +66,15 @@ test("PDF totals match QT1 calculateQuote output and include tax only when non-z
   assert.equal(qt1.ok, true);
   if (!qt1.ok) return;
 
-  const pdfTotals = buildQuotePdfTotals(detail);
-  assert.equal(pdfTotals.subtotalText, formatRs(qt1.value.subtotalCents));
-  assert.equal(pdfTotals.quoteDiscountText, `-${formatRs(qt1.value.quoteDiscountCents)}`);
-  assert.equal(pdfTotals.taxLabel, null);
-  assert.equal(pdfTotals.totalText, formatRs(qt1.value.totalCents));
+  const content = buildQuotationContent(detail);
+  const amount = (label: string): string | undefined => content.payment.find((row) => row.label === label)?.amount;
+  assert.equal(amount("Discount"), formatLkr(-(qt1.value.lineDiscountsCents + qt1.value.quoteDiscountCents)));
+  assert.equal(amount("Balance payment"), formatLkr(qt1.value.totalCents));
+  assert.equal(content.payment.some((row) => row.label.startsWith("Tax")), false);
 
-  const bytes = renderQuotationPdfBytes(detail);
-  const text = Buffer.from(bytes).toString("latin1");
+  const text = Buffer.from(renderDocumentPdfBytes(content)).toString("latin1");
   assert.equal(text.startsWith("%PDF-"), true);
-  assert.equal(text.includes(pdfTotals.totalText), true);
+  assert.equal(text.includes(formatLkr(qt1.value.totalCents)), true);
   assert.equal(text.includes("Colombo SuperMart"), true);
   assert.equal(text.includes("Kodernet POS Pro Online"), true);
 
@@ -90,8 +89,12 @@ test("PDF totals match QT1 calculateQuote output and include tax only when non-z
   );
   assert.equal(taxedQt1.ok, true);
   if (!taxedQt1.ok) return;
-  const taxedPdfBytes = Buffer.from(renderQuotationPdfBytes(taxedDetail)).toString("latin1");
-  assert.equal(taxedPdfBytes.includes("Tax \\(18%\\):"), true);
-  assert.equal(taxedPdfBytes.includes(formatRs(taxedQt1.value.taxCents)), true);
-  assert.equal(taxedPdfBytes.includes(formatRs(taxedQt1.value.totalCents)), true);
+  const taxedPdfBytes = Buffer.from(renderDocumentPdfBytes(buildQuotationContent(taxedDetail))).toString("latin1");
+  assert.equal(taxedPdfBytes.includes("Tax \\(18%\\)"), true);
+  assert.equal(taxedPdfBytes.includes(formatLkr(taxedQt1.value.taxCents)), true);
+  assert.equal(taxedPdfBytes.includes(formatLkr(taxedQt1.value.totalCents)), true);
+});
+
+test("a filename keeps the customer's name as typed", () => {
+  assert.equal(sanitizeDocumentFilename("Invoice", "Sunil's Stores", "KN-2026-0001"), "Invoice - Sunil s Stores - KN-2026-0001.pdf");
 });

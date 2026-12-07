@@ -1,7 +1,9 @@
-// Invoices and payments (S1). Pure module. No tax: D12 is open.
+// Invoices and payments (S1, S5, QT8). Pure module. No tax: D12.
 import { asRecord, colomboDate, readAmount, readDate, readQuantity, readText, type Parsed } from "../input.ts";
 import type { Cents } from "../money.ts";
 import type { Actor } from "../staff.ts";
+import type { LineKind } from "./document-content.ts";
+import { parseOptionalAmount, readOptionalEmail, readOptionalPhone, readOptionalText } from "./quotation.ts";
 
 /** The prefix of D25 (proposed). Changing it affects only invoices issued afterwards. */
 export const INVOICE_PREFIX = "KN";
@@ -9,8 +11,19 @@ export const INVOICE_PREFIX = "KN";
 // Largest amount NUMERIC(14,2) holds.
 const MAX_TOTAL = BigInt("99999999999999");
 
-export type InvoiceLine = { description: string; unitPriceCents: Cents; quantity: number };
-export type NewInvoice = { customerName: string; lines: InvoiceLine[] };
+export type InvoiceLine = { description: string; unitPriceCents: Cents; quantity: number; itemKind?: LineKind };
+export type NewInvoice = {
+  customerName: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  businessType?: string;
+  notes?: string;
+  /** Taken off the lines' total. */
+  discountCents?: Cents;
+  /** The quotation this invoice was made from. */
+  quotationId?: string;
+  lines: InvoiceLine[];
+};
 export type NewPayment = { amountCents: Cents; method: string; paidOn: string; accountId?: string };
 
 /** `KN-2026-0001`. The sequence starts again each year and may pass four digits. */
@@ -34,6 +47,18 @@ export function parseNewInvoice(body: unknown): Parsed<NewInvoice> {
   const input = asRecord(body);
   const customerName = readText(input.customerName, "The customer name", 200);
   if (!customerName.ok) return customerName;
+  const customerPhone = readOptionalPhone(input.customerPhone);
+  if (!customerPhone.ok) return customerPhone;
+  const customerEmail = readOptionalEmail(input.customerEmail);
+  if (!customerEmail.ok) return customerEmail;
+  const businessType = readOptionalText(input.businessType, "Business type", 100);
+  if (!businessType.ok) return businessType;
+  const notes = readOptionalText(input.notes, "Notes", 2000);
+  if (!notes.ok) return notes;
+  const delivery = parseOptionalAmount(input.deliveryCharge, "Delivery charge");
+  if (!delivery.ok) return delivery;
+  const discount = parseOptionalAmount(input.discount, "Discount");
+  if (!discount.ok) return discount;
   if (!Array.isArray(input.lines) || input.lines.length === 0 || input.lines.length > 100) {
     return { ok: false, reason: "An invoice needs 1 to 100 lines" };
   }
@@ -49,8 +74,36 @@ export function parseNewInvoice(body: unknown): Parsed<NewInvoice> {
     if (!quantity.ok) return quantity;
     lines.push({ description: description.value, unitPriceCents: unitPrice.value, quantity: quantity.value });
   }
-  if (invoiceTotal(lines) > MAX_TOTAL) return { ok: false, reason: "The invoice total is too large" };
-  return { ok: true, value: { customerName: customerName.value, lines } };
+  if (delivery.value > BigInt(0)) {
+    lines.push({ description: "Delivery Charges", unitPriceCents: delivery.value, quantity: 1, itemKind: "delivery" });
+  }
+  const total = invoiceTotal(lines);
+  if (total > MAX_TOTAL) return { ok: false, reason: "The invoice total is too large" };
+  if (discount.value > total) return { ok: false, reason: "The discount is more than the invoice total" };
+  return {
+    ok: true,
+    value: {
+      customerName: customerName.value,
+      customerPhone: customerPhone.value,
+      customerEmail: customerEmail.value,
+      businessType: businessType.value,
+      notes: notes.value,
+      discountCents: discount.value,
+      lines,
+    },
+  };
+}
+
+/** The advance already received when a quotation becomes an invoice. An empty amount records none. */
+export function parseConversion(body: unknown, now: Date): Parsed<NewPayment | null> {
+  const input = asRecord(body);
+  if (input.amount === undefined || input.amount === null || (typeof input.amount === "string" && input.amount.trim() === "")) {
+    return { ok: true, value: null };
+  }
+  const payment = parsePayment(body, now);
+  if (!payment.ok) return payment;
+  if (!payment.value.accountId) return { ok: false, reason: "Select an account to deposit this payment into" };
+  return payment;
 }
 
 /** `paidOn` is today in Sri Lanka when the request leaves it out. */

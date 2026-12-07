@@ -27,7 +27,7 @@ type Failure = { ok: false; reason: string };
 
 const fail = (reason: string): Failure => ({ ok: false, reason });
 
-function record(value: unknown): Record<string, unknown> {
+export function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
@@ -75,7 +75,7 @@ function signAssertion(config: SheetsConfig, now: Date): string {
 }
 
 /** Google's short error codes only. Its messages are left out. */
-function refused(what: string, status: number, body: unknown): Failure {
+export function refused(what: string, status: number, body: unknown): Failure {
   const { error } = record(body);
   const detail = record(error);
   const reasons = Array.isArray(detail.details) ? detail.details.map((item) => record(item).reason) : [];
@@ -85,8 +85,8 @@ function refused(what: string, status: number, body: unknown): Failure {
   return fail(`Google refused the ${what} (${[`HTTP ${status}`, ...codes].join(", ")})`);
 }
 
-async function request(
-  deps: SheetsDeps,
+export async function request(
+  deps: Pick<SheetsDeps, "fetch">,
   url: string,
   init: RequestInit,
 ): Promise<{ ok: true; status: number; success: boolean; body: unknown } | Failure> {

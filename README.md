@@ -44,11 +44,33 @@ Set these in `.env.local`, which is never committed.
 | `GOOGLE_SHEETS_SPREADSHEET_ID` | The price sheet. |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | The service account key file's JSON itself, on one line in single quotes. Not a path. |
 | `LICENSE_SIGNING_PRIVATE_KEY` | Ed25519 key that signs licence and offline unlock tokens. Its public half (`kid` `kn-2026-01`) is built into POS builds. |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN` | Quotation and invoice Google Docs. Written by the sign-in script below. |
 | `POS_SERVER_URL` | Optional. An HTTPS origin the server hands back to POS installations as `server_url`, so its address can change without a new POS build. |
 | `LEGACY_DATABASE_URL` | Only for the one-time data move. The old licence server's database, read only. Unset it afterwards. |
 
 For the price import, the Google Sheets API must be enabled for the service account's
 Google Cloud project, and the account's `client_email` must be able to view the sheet.
+
+## Quotation and invoice documents
+
+Both use the Kodernet letterhead and can be downloaded as PDF or Word with no setup. They can
+also be opened as Google Docs, kept in "Kodernet Quotations" and "Kodernet Invoices" folders in
+your own Drive. The service account used for the price sheet cannot do that (it has no Drive
+storage), so the app signs in as you, and can only see files it made itself (`drive.file`). Once:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), pick the same project and
+   make sure the **Google Drive API** is enabled.
+2. Under **Google Auth Platform**, set the app up as **External** and **publish** it
+   ("In production"). Left in "Testing", the sign-in stops working after 7 days.
+3. Under **Clients**, create a client of type **Desktop app** and download its JSON.
+4. Run this, open the address it prints, and sign in:
+
+   ```bash
+   node scripts/google-sign-in.mjs "<path to the downloaded JSON>"
+   ```
+
+5. Restart the app. For the hosted app, copy the three `GOOGLE_OAUTH_*` values from
+   `.env.local` into Vercel, then redeploy.
 
 ## Copying the database
 
@@ -119,7 +141,12 @@ Money is sent and returned as text, such as `"15000.00"`; dates as `YYYY-MM-DD`.
 | `/api/admin/legacy-import` | POST | Dry run of the move from the old licence server; `{ "commit": true }` writes. Re-runnable; needs `LEGACY_DATABASE_URL` |
 | `/api/admin/suppliers` | GET, POST | Suppliers |
 | `/api/admin/suppliers/prices` | GET (`?item=<id>`), POST | What a supplier charges, by date: `{ supplierId, itemId, price, pricedOn }` |
-| `/api/admin/invoices`, `/api/admin/invoices/[id]` | GET, POST; GET | `{ customerName, lines: [{ description, unitPrice, quantity }] }` |
+| `/api/admin/quotations`, `/api/admin/quotations/[id]` | GET, POST; GET, PATCH | Quotations of catalog items, with `discount`, `deliveryCharge`, `advanceAmount`, `businessType`. The list leaves out invoiced ones |
+| `/api/admin/quotations/[id]/convert` | POST | Makes the invoice; `{ amount, method, paidOn, accountId }` records an advance, or send no amount |
+| `/api/admin/quotations/[id]/pdf`, `.../doc` | GET; GET, POST | PDF; Word file, or make and open the Google Doc |
+| `/api/admin/quotations/[id]/send` | GET, POST | Send log and sending |
+| `/api/admin/invoices`, `/api/admin/invoices/[id]` | GET, POST; GET | `{ customerName, lines: [{ description, unitPrice, quantity }] }`, optionally `customerPhone`, `businessType`, `deliveryCharge`, `discount` |
+| `/api/admin/invoices/[id]/pdf`, `.../doc` | GET; GET, POST | PDF; Word file, or make and open the Google Doc |
 | `/api/admin/invoices/[id]/payments` | POST | `{ amount, method, paidOn }` |
 | `/api/admin/expenses` | GET, POST | `{ categoryId, description, amount, spentOn }` |
 | `/api/admin/expenses/categories` | POST | `{ name }` |

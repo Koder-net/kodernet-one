@@ -13,7 +13,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const { id } = await ctx.params
 
   const [invoice] = await sql`
-    SELECT id, number, customer_name, issued_at, voided_by, voided_at, void_reason
+    SELECT id, number, customer_name, customer_phone, business_type, notes, discount_amount,
+           issued_at, voided_by, voided_at, void_reason
     FROM invoices WHERE id = ${id}
   `
   if (!invoice) return fail('There is no such invoice', 404)

@@ -1,6 +1,8 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { downloadDocument, openGoogleDoc as openRecordDoc } from '@/components/documents'
 import { usePolling } from '@/components/hooks'
 import {
   CheckCircle2,
@@ -9,9 +11,9 @@ import {
   Download,
   Edit3,
   FileCheck2,
+  FileText,
   Plus,
   Send,
-  Trash2,
   XCircle,
 } from 'lucide-react'
 import {
@@ -22,7 +24,6 @@ import {
   EmptyState,
   ErrorState,
   Field,
-  Input,
   Modal,
   Page,
   PageHeader,
@@ -40,7 +41,6 @@ import {
   type RowAction,
 } from '@/components/ui'
 import { fmtColombo, fmtDate, fmtMoney } from '@/lib/format.ts'
-import { colomboDate } from '@/lib/input.ts'
 import { formatRs, fromDbNumeric } from '@/lib/money.ts'
 import {
   MAX_MESSAGE_ATTEMPTS,
@@ -48,24 +48,18 @@ import {
   type RequestedChannel,
   type SendAttemptSummary,
 } from '@/lib/comms/messaging.ts'
-import {
-  calculateQuote,
-  parseQuoteDiscount,
-  type QuotationStatus,
-  type QuoteDiscountInput,
-} from '@/lib/sales/quotation.ts'
-
-interface CatalogItemOption {
-  id: string
-  code: string
-  kind: 'software' | 'hardware'
-  name: string
-  item_condition: 'new' | 'used' | null
-  price: string
-}
+import { type QuotationStatus, type QuoteDiscountInput } from '@/lib/sales/quotation.ts'
+import { QuotationBuilder, type CatalogItemOption, type QuotationPayload } from './builder'
+import { ConvertModal } from './convert'
 
 interface QuotationSummaryRow {
   id: string
+  number: number | null
+  businessType: string | null
+  deliveryCharge: string
+  advanceAmount: string
+  balanceDue: string
+  googleDocId: string | null
   status: QuotationStatus
   customerName: string
   customerPhone: string | null
@@ -125,69 +119,9 @@ const STATUS_BADGE: Record<QuotationStatus, { label: string; style: string }> = 
   expired: { label: 'Expired', style: 'bg-warn/15 text-warn ring-1 ring-inset ring-warn/30' },
 }
 
-interface DraftLineState {
-  key: number
-  itemId: string
-  quantity: string
-  discountKind: 'none' | 'percent' | 'fixed'
-  discountValue: string
-}
-
-function toDiscountPayload(kind: 'none' | 'percent' | 'fixed', value: string): QuoteDiscountInput {
-  if (kind === 'percent') return { kind: 'percent', percent: value.trim() }
-  if (kind === 'fixed') return { kind: 'fixed', amount: value.trim() }
-  return { kind: 'none' }
-}
-
-function fromDiscountInput(discount: QuoteDiscountInput): {
-  kind: 'none' | 'percent' | 'fixed'
-  value: string
-} {
-  if (discount.kind === 'percent') return { kind: 'percent', value: discount.percent }
-  if (discount.kind === 'fixed') return { kind: 'fixed', value: discount.amount }
-  return { kind: 'none', value: '' }
-}
-
-function defaultValidUntil(): string {
-  const date = new Date()
-  date.setUTCDate(date.getUTCDate() + 14)
-  return colomboDate(date)
-}
-
-function computeFormPreview(
-  itemById: Map<string, CatalogItemOption>,
-  lines: DraftLineState[],
-  quoteDiscKind: 'none' | 'percent' | 'fixed',
-  quoteDiscValue: string,
-  taxRate: string
-) {
-  const qDisc = parseQuoteDiscount(toDiscountPayload(quoteDiscKind, quoteDiscValue), 'Quotation discount')
-  if (!qDisc.ok) return { ok: false as const, reason: qDisc.reason }
-
-  const inputs = []
-  for (const [idx, line] of lines.entries()) {
-    const item = itemById.get(line.itemId)
-    if (!item) return { ok: false as const, reason: `Line ${idx + 1}: select a catalog item` }
-    const qty = Number(line.quantity)
-    if (!Number.isInteger(qty) || qty < 1) {
-      return { ok: false as const, reason: `Line ${idx + 1}: quantity must be >= 1` }
-    }
-    const lineDisc = parseQuoteDiscount(
-      toDiscountPayload(line.discountKind, line.discountValue),
-      `Line ${idx + 1} discount`
-    )
-    if (!lineDisc.ok) return { ok: false as const, reason: lineDisc.reason }
-    inputs.push({
-      unitPriceCents: fromDbNumeric(item.price),
-      quantity: qty,
-      discount: lineDisc.value,
-    })
-  }
-
-  return calculateQuote(inputs, {
-    quoteDiscount: qDisc.value,
-    taxRate: taxRate.trim() === '' ? '0' : taxRate.trim(),
-  })
+/** A declined or expired quotation cannot become an invoice. */
+function canConvert(status: QuotationStatus): boolean {
+  return status !== 'declined' && status !== 'expired'
 }
 
 function QuotationDetailModal({
@@ -195,17 +129,23 @@ function QuotationDetailModal({
   busy,
   onClose,
   onDownloadPdf,
+  onDownloadWord,
+  onOpenDoc,
   onOpenSend,
   onEditDraft,
   onChangeStatus,
+  onConvert,
 }: {
   quotationId: string
   busy: boolean
   onClose: () => void
   onDownloadPdf: (id: string) => void
+  onDownloadWord: (id: string) => void
+  onOpenDoc: (id: string) => void
   onOpenSend: (quote: QuotationSummaryRow) => void
   onEditDraft: (detail: QuotationDetailRow) => void
   onChangeStatus: (id: string, nextStatus: QuotationStatus) => void
+  onConvert: (quote: QuotationSummaryRow) => void
 }) {
   const { data, loading, error, reload } = usePolling<{ quotation: QuotationDetailRow }>(
     `/api/admin/quotations/${encodeURIComponent(quotationId)}`
@@ -213,7 +153,12 @@ function QuotationDetailModal({
   const detail = data?.quotation
 
   return (
-    <Modal open onClose={onClose} title="Quotation details" width="max-w-3xl">
+    <Modal
+      open
+      onClose={onClose}
+      title={detail?.number ? `Quotation ${detail.number}` : 'Quotation details'}
+      width="max-w-3xl"
+    >
       {loading && !detail ? (
         <RowsLoading rows={5} />
       ) : error && !detail ? (
@@ -227,6 +172,7 @@ function QuotationDetailModal({
               <p className="text-xs text-muted-foreground">
                 {detail.customerPhone ? `WhatsApp/Phone: ${detail.customerPhone}` : 'No phone'}
                 {detail.customerEmail ? ` · Email: ${detail.customerEmail}` : ''}
+                {detail.businessType ? ` · ${detail.businessType}` : ''}
               </p>
               <p className="text-xs text-muted-foreground">
                 {detail.issuedAt ? `Issued ${fmtColombo(detail.issuedAt)}` : `Draft updated ${fmtColombo(detail.updatedAt)}`}
@@ -303,16 +249,45 @@ function QuotationDetailModal({
                   <span className="tabular-nums text-foreground">{fmtMoney(detail.taxAmount)}</span>
                 </div>
               )}
+              {detail.deliveryCharge !== '0.00' && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Delivery</span>
+                  <span className="tabular-nums text-foreground">{fmtMoney(detail.deliveryCharge)}</span>
+                </div>
+              )}
               <div className="flex justify-between border-t border-border pt-2 text-sm font-semibold">
                 <span className="text-foreground">Total</span>
                 <span className="tabular-nums text-foreground">{fmtMoney(detail.total)}</span>
               </div>
+              {detail.advanceAmount !== '0.00' && (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Advance payment</span>
+                    <span className="tabular-nums text-muted-foreground">-{fmtMoney(detail.advanceAmount)}</span>
+                  </div>
+                  <div className="flex justify-between font-semibold">
+                    <span className="text-foreground">Balance</span>
+                    <span className="tabular-nums text-foreground">{fmtMoney(detail.balanceDue)}</span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            {canConvert(detail.status) && (
+              <Button icon={FileCheck2} disabled={busy} onClick={() => onConvert(detail)}>
+                Convert to invoice
+              </Button>
+            )}
+            <Button variant="secondary" icon={FileText} disabled={busy} onClick={() => onOpenDoc(detail.id)}>
+              {detail.googleDocId ? 'Open Google Doc' : 'Create Google Doc'}
+            </Button>
             <Button variant="secondary" icon={Download} disabled={busy} onClick={() => onDownloadPdf(detail.id)}>
-              Download PDF
+              PDF
+            </Button>
+            <Button variant="secondary" icon={Download} disabled={busy} onClick={() => onDownloadWord(detail.id)}>
+              Word
             </Button>
             {detail.status !== 'draft' && (
               <Button variant="secondary" icon={Send} disabled={busy} onClick={() => onOpenSend(detail)}>
@@ -348,323 +323,6 @@ function QuotationDetailModal({
           </div>
         </div>
       ) : null}
-    </Modal>
-  )
-}
-
-function QuotationFormModal({
-  editing,
-  catalog,
-  busy,
-  onClose,
-  onSubmit,
-}: {
-  editing: QuotationDetailRow | null
-  catalog: CatalogItemOption[]
-  busy: boolean
-  onClose: () => void
-  onSubmit: (
-    payload: {
-      customerName: string
-      customerPhone?: string
-      customerEmail?: string
-      validUntil?: string
-      discount: QuoteDiscountInput
-      taxRate: string
-      notes?: string
-      lines: { itemId: string; quantity: number; discount: QuoteDiscountInput }[]
-      issueNow: boolean
-    },
-    editingId: string | null
-  ) => Promise<void>
-}) {
-  const itemById = new Map(catalog.map((item) => [item.id, item]))
-
-  const initialQuoteDisc = editing ? fromDiscountInput(editing.discount) : { kind: 'none' as const, value: '' }
-
-  const [customerName, setCustomerName] = useState(editing?.customerName ?? '')
-  const [customerPhone, setCustomerPhone] = useState(editing?.customerPhone ?? '')
-  const [customerEmail, setCustomerEmail] = useState(editing?.customerEmail ?? '')
-  const [validUntil, setValidUntil] = useState(editing?.validUntil ?? defaultValidUntil())
-  const [quoteDiscKind, setQuoteDiscKind] = useState<'none' | 'percent' | 'fixed'>(initialQuoteDisc.kind)
-  const [quoteDiscValue, setQuoteDiscValue] = useState(initialQuoteDisc.value)
-  const [taxRate, setTaxRate] = useState(editing?.taxRate ?? '0')
-  const [notes, setNotes] = useState(editing?.notes ?? '')
-  const [nextKey, setNextKey] = useState(100)
-  const [lines, setLines] = useState<DraftLineState[]>(() => {
-    if (editing && editing.lines.length > 0) {
-      return editing.lines.map((line, index) => {
-        const d = fromDiscountInput(line.discount)
-        return {
-          key: index + 1,
-          itemId: line.itemId,
-          quantity: String(line.quantity),
-          discountKind: d.kind,
-          discountValue: d.value,
-        }
-      })
-    }
-    return [
-      {
-        key: 1,
-        itemId: catalog[0]?.id ?? '',
-        quantity: '1',
-        discountKind: 'none',
-        discountValue: '',
-      },
-    ]
-  })
-  const [localError, setLocalError] = useState<string | null>(null)
-
-  const preview = computeFormPreview(itemById, lines, quoteDiscKind, quoteDiscValue, taxRate)
-
-  function addLine() {
-    setLines((prev) => [
-      ...prev,
-      {
-        key: nextKey,
-        itemId: catalog[0]?.id ?? '',
-        quantity: '1',
-        discountKind: 'none',
-        discountValue: '',
-      },
-    ])
-    setNextKey((k) => k + 1)
-  }
-
-  function updateLine(key: number, patch: Partial<DraftLineState>) {
-    setLines((prev) => prev.map((line) => (line.key === key ? { ...line, ...patch } : line)))
-  }
-
-  function removeLine(key: number) {
-    setLines((prev) => (prev.length > 1 ? prev.filter((line) => line.key !== key) : prev))
-  }
-
-  async function submitForm(issueNow: boolean) {
-    setLocalError(null)
-    if (!customerName.trim()) {
-      setLocalError('Customer name is required')
-      return
-    }
-    const builtLines: { itemId: string; quantity: number; discount: QuoteDiscountInput }[] = []
-    for (const [idx, line] of lines.entries()) {
-      const qty = Number(line.quantity)
-      if (!line.itemId || !Number.isInteger(qty) || qty < 1) {
-        setLocalError(`Line ${idx + 1} needs an item and a positive whole quantity`)
-        return
-      }
-      builtLines.push({
-        itemId: line.itemId,
-        quantity: qty,
-        discount: toDiscountPayload(line.discountKind, line.discountValue),
-      })
-    }
-    if (!preview.ok) {
-      setLocalError(preview.reason)
-      return
-    }
-
-    await onSubmit(
-      {
-        customerName: customerName.trim(),
-        customerPhone: customerPhone.trim() || undefined,
-        customerEmail: customerEmail.trim() || undefined,
-        validUntil: validUntil.trim() || undefined,
-        discount: toDiscountPayload(quoteDiscKind, quoteDiscValue),
-        taxRate: taxRate.trim() === '' ? '0' : taxRate.trim(),
-        notes: notes.trim() || undefined,
-        lines: builtLines,
-        issueNow,
-      },
-      editing?.id ?? null
-    )
-  }
-
-  return (
-    <Modal open onClose={onClose} title={editing ? 'Edit draft quotation' : 'New quotation'} width="max-w-3xl">
-      <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Customer name">
-            <Input
-              value={customerName}
-              onChange={setCustomerName}
-              placeholder="e.g. City Mart Colombo"
-            />
-          </Field>
-          <Field label="Valid until">
-            <Input type="date" value={validUntil} onChange={setValidUntil} />
-          </Field>
-          <Field label="WhatsApp / phone (optional)">
-            <Input
-              value={customerPhone}
-              onChange={setCustomerPhone}
-              placeholder="+94 77 123 4567"
-            />
-          </Field>
-          <Field label="Email (optional)">
-            <Input
-              value={customerEmail}
-              onChange={setCustomerEmail}
-              placeholder="shop@example.com"
-            />
-          </Field>
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Catalog items</p>
-            <Button variant="secondary" size="sm" icon={Plus} onClick={addLine} disabled={catalog.length === 0}>
-              Add line
-            </Button>
-          </div>
-          {catalog.length === 0 ? (
-            <p className="rounded-xl bg-surface p-3 text-xs text-muted-foreground">
-              Catalog has no items yet. Sync prices from Google Sheets in Catalog first.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {lines.map((line) => (
-                <div key={line.key} className="grid gap-2 rounded-2xl bg-surface p-3 sm:grid-cols-12 sm:items-end">
-                  <div className="sm:col-span-5">
-                    <Field label="Item">
-                      <Select
-                        value={line.itemId}
-                        onChange={(v) => updateLine(line.key, { itemId: v })}
-                      >
-                        {catalog.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name} — {fmtMoney(item.price)}
-                          </option>
-                        ))}
-                      </Select>
-                    </Field>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <Field label="Qty">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={100000}
-                        value={line.quantity}
-                        onChange={(v) => updateLine(line.key, { quantity: v })}
-                      />
-                    </Field>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <Field label="Discount">
-                      <Select
-                        value={line.discountKind}
-                        onChange={(v) =>
-                          updateLine(line.key, {
-                            discountKind: v as 'none' | 'percent' | 'fixed',
-                            discountValue: v === 'none' ? '' : line.discountValue,
-                          })
-                        }
-                      >
-                        <option value="none">None</option>
-                        <option value="percent">% off</option>
-                        <option value="fixed">Rs. off</option>
-                      </Select>
-                    </Field>
-                  </div>
-                  <div className="sm:col-span-2">
-                    {line.discountKind !== 'none' && (
-                      <Field label={line.discountKind === 'percent' ? '%' : 'Rs.'}>
-                        <Input
-                          value={line.discountValue}
-                          onChange={(v) => updateLine(line.key, { discountValue: v })}
-                          placeholder={line.discountKind === 'percent' ? '10' : '500.00'}
-                        />
-                      </Field>
-                    )}
-                  </div>
-                  <div className="flex justify-end sm:col-span-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={Trash2}
-                      disabled={lines.length === 1}
-                      onClick={() => removeLine(line.key)}
-                    >
-                      <span className="sr-only">Remove line</span>
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Overall discount">
-            <Select
-              value={quoteDiscKind}
-              onChange={(v) => {
-                const nextKind = v as 'none' | 'percent' | 'fixed'
-                setQuoteDiscKind(nextKind)
-                if (nextKind === 'none') setQuoteDiscValue('')
-              }}
-            >
-              <option value="none">None</option>
-              <option value="percent">% off subtotal</option>
-              <option value="fixed">Rs. off subtotal</option>
-            </Select>
-          </Field>
-          {quoteDiscKind !== 'none' && (
-            <Field label={quoteDiscKind === 'percent' ? 'Discount %' : 'Discount Rs.'}>
-              <Input
-                value={quoteDiscValue}
-                onChange={setQuoteDiscValue}
-                placeholder={quoteDiscKind === 'percent' ? '5' : '2500.00'}
-              />
-            </Field>
-          )}
-          <Field label="Tax rate % (D12: 0% default)">
-            <Input value={taxRate} onChange={setTaxRate} placeholder="0" />
-          </Field>
-        </div>
-
-        <Field label="Notes (optional)">
-          <Input
-            value={notes}
-            onChange={setNotes}
-            placeholder="Delivery timeframe, warranty, payment terms..."
-          />
-        </Field>
-
-        <div className="rounded-2xl bg-surface p-4 text-xs">
-          {preview.ok ? (
-            <div className="grid gap-1 sm:grid-cols-2">
-              <div className="text-muted-foreground">
-                Subtotal: <span className="font-medium text-foreground">{formatRs(preview.value.subtotalCents)}</span>
-                {' · '}Quote disc:{' '}
-                <span className="font-medium text-foreground">-{formatRs(preview.value.quoteDiscountCents)}</span>
-                {' · '}Tax ({preview.value.taxRate}%):{' '}
-                <span className="font-medium text-foreground">{formatRs(preview.value.taxCents)}</span>
-              </div>
-              <div className="text-right text-sm font-semibold text-foreground">
-                Estimated total: {formatRs(preview.value.totalCents)}
-              </div>
-            </div>
-          ) : (
-            <p className="text-bad">{preview.reason}</p>
-          )}
-        </div>
-
-        {localError && <p className="text-xs font-medium text-bad">{localError}</p>}
-
-        <div className="flex flex-wrap justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant="secondary" onClick={() => void submitForm(false)} disabled={busy || catalog.length === 0}>
-            {busy ? 'Saving…' : 'Save draft'}
-          </Button>
-          <Button onClick={() => void submitForm(true)} disabled={busy || catalog.length === 0}>
-            {busy ? 'Issuing…' : 'Issue quotation'}
-          </Button>
-        </div>
-      </div>
     </Modal>
   )
 }
@@ -850,6 +508,8 @@ export default function QuotationsPage() {
   const [formOpen, setFormOpen] = useState(false)
   const [editingQuote, setEditingQuote] = useState<QuotationDetailRow | null>(null)
   const [sendingQuote, setSendingQuote] = useState<QuotationSummaryRow | null>(null)
+  const [convertingQuote, setConvertingQuote] = useState<QuotationSummaryRow | null>(null)
+  const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [toast, say] = useToast()
 
@@ -864,7 +524,8 @@ export default function QuotationsPage() {
       return (
         item.customerName.toLowerCase().includes(q) ||
         (item.customerPhone ?? '').toLowerCase().includes(q) ||
-        (item.customerEmail ?? '').toLowerCase().includes(q)
+        (item.customerEmail ?? '').toLowerCase().includes(q) ||
+        String(item.number ?? '').includes(q)
       )
     })
   }, [quotations, filter, search])
@@ -881,31 +542,17 @@ export default function QuotationsPage() {
     return { total: quotations.length, drafts, issued, acceptedCents }
   }, [quotations])
 
-  async function saveQuotation(
-    payload: {
-      customerName: string
-      customerPhone?: string
-      customerEmail?: string
-      validUntil?: string
-      discount: QuoteDiscountInput
-      taxRate: string
-      notes?: string
-      lines: { itemId: string; quantity: number; discount: QuoteDiscountInput }[]
-      issueNow: boolean
-    },
-    editingId: string | null
-  ) {
+  async function saveQuotation(payload: QuotationPayload, editingId: string | null) {
     setBusy(true)
     try {
       const path = editingId ? `/api/admin/quotations/${encodeURIComponent(editingId)}` : '/api/admin/quotations'
       const method = editingId ? 'PATCH' : 'POST'
-      await adminFetch<{ success: boolean }>(path, {
-        method,
-        body: JSON.stringify(payload),
-      })
+      const saved = await adminFetch<{ id?: string }>(path, { method, body: JSON.stringify(payload) })
       say(payload.issueNow ? 'Quotation issued' : 'Draft saved')
       setFormOpen(false)
       setEditingQuote(null)
+      // Straight to the saved quotation, where the document buttons are.
+      setViewingId(editingId ?? saved.id ?? null)
       reload()
     } catch (e) {
       say(e instanceof Error ? e.message : 'Could not save quotation')
@@ -946,15 +593,33 @@ export default function QuotationsPage() {
     }
   }
 
-  function downloadPdf(id: string) {
-    window.open(`/api/admin/quotations/${encodeURIComponent(id)}/pdf`, '_blank', 'noopener,noreferrer')
+  const apiPath = (id: string) => `/api/admin/quotations/${encodeURIComponent(id)}`
+  const downloadPdf = (id: string) => downloadDocument(apiPath(id), 'pdf')
+  const downloadWord = (id: string) => downloadDocument(apiPath(id), 'word')
+
+  async function openGoogleDoc(id: string) {
+    setBusy(true)
+    try {
+      const { created } = await openRecordDoc(apiPath(id))
+      if (created) say('Google Doc created in your Drive')
+      reload()
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'Could not create the Google Doc')
+    } finally {
+      setBusy(false)
+    }
   }
 
   function rowActions(q: QuotationSummaryRow): RowAction[] {
     const actions: RowAction[] = [
       { label: 'View details', onSelect: () => setViewingId(q.id) },
+      { label: 'Open in Google Docs', onSelect: () => void openGoogleDoc(q.id) },
       { label: 'Download PDF', onSelect: () => downloadPdf(q.id) },
+      { label: 'Download Word', onSelect: () => downloadWord(q.id) },
     ]
+    if (canConvert(q.status)) {
+      actions.push({ label: 'Convert to invoice', tone: 'ok', onSelect: () => setConvertingQuote(q) })
+    }
     if (q.status !== 'draft') {
       actions.push({ label: 'Send quote (WhatsApp / Email)', onSelect: () => setSendingQuote(q) })
     }
@@ -973,11 +638,30 @@ export default function QuotationsPage() {
   if (loading && !data) return <Spinner />
   if (error && !data) return <ErrorState message={error} onRetry={reload} />
 
+  if (formOpen) {
+    return (
+      <>
+        <QuotationBuilder
+          key={editingQuote?.id ?? 'new'}
+          editing={editingQuote}
+          catalog={catalog}
+          busy={busy}
+          onClose={() => {
+            setFormOpen(false)
+            setEditingQuote(null)
+          }}
+          onSubmit={saveQuotation}
+        />
+        <Toast toast={toast} />
+      </>
+    )
+  }
+
   return (
     <Page>
       <PageHeader
         title="Quotations"
-        sub="Draft and issue price-snapshotted customer quotations from the synced catalog (0% tax under D12)."
+        sub="Tap catalog items to build a quotation. Converting one moves it to Invoices."
       >
         <Button
           icon={Plus}
@@ -994,7 +678,7 @@ export default function QuotationsPage() {
         <StatCard hero label="Total quotes" value={stats.total} icon={ClipboardList} />
         <StatCard label="Drafts" value={stats.drafts} icon={Edit3} />
         <StatCard label="Open issued" value={stats.issued} icon={Send} />
-        <StatCard label="Accepted value" value={formatRs(stats.acceptedCents)} icon={FileCheck2} />
+        <StatCard label="Accepted, not invoiced" value={formatRs(stats.acceptedCents)} icon={FileCheck2} />
       </div>
 
       <Card className="overflow-hidden">
@@ -1052,6 +736,7 @@ export default function QuotationsPage() {
                       >
                         {q.customerName}
                       </button>
+                      {q.number && <span className="ml-2 text-xs tabular-nums text-faint">#{q.number}</span>}
                       {(q.customerPhone || q.customerEmail) && (
                         <p className="mt-0.5 text-xs text-muted-foreground truncate">
                           {[q.customerPhone, q.customerEmail].filter(Boolean).join(' · ')}
@@ -1082,26 +767,14 @@ export default function QuotationsPage() {
         )}
       </Card>
 
-      {formOpen && (
-        <QuotationFormModal
-          key={editingQuote?.id ?? 'new'}
-          editing={editingQuote}
-          catalog={catalog}
-          busy={busy}
-          onClose={() => {
-            setFormOpen(false)
-            setEditingQuote(null)
-          }}
-          onSubmit={saveQuotation}
-        />
-      )}
-
       {viewingId && (
         <QuotationDetailModal
           quotationId={viewingId}
           busy={busy}
           onClose={() => setViewingId(null)}
           onDownloadPdf={downloadPdf}
+          onDownloadWord={downloadWord}
+          onOpenDoc={(id) => void openGoogleDoc(id)}
           onOpenSend={(quote) => {
             setViewingId(null)
             setSendingQuote(quote)
@@ -1112,6 +785,23 @@ export default function QuotationsPage() {
             setFormOpen(true)
           }}
           onChangeStatus={(id, nextStatus) => void changeStatus(id, nextStatus)}
+          onConvert={(quote) => {
+            setViewingId(null)
+            setConvertingQuote(quote)
+          }}
+        />
+      )}
+
+      {convertingQuote && (
+        <ConvertModal
+          key={convertingQuote.id}
+          quotation={convertingQuote}
+          onClose={() => setConvertingQuote(null)}
+          onConverted={(invoiceNumber) => {
+            setConvertingQuote(null)
+            say(`Created invoice ${invoiceNumber}`)
+            router.push('/invoices')
+          }}
         />
       )}
 

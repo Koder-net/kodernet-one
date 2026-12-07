@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
+import { downloadDocument, openGoogleDoc } from '@/components/documents'
 import { usePolling } from '@/components/hooks'
-import { Ban, CheckCircle2, Clock3, CreditCard, FileText, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { Ban, CheckCircle2, Clock3, CreditCard, Download, FileText, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -44,6 +45,7 @@ interface InvoiceRow {
   total: string
   paid: string
   balance: string
+  quotation_number: number | null
 }
 
 interface InvoiceLine {
@@ -77,6 +79,10 @@ interface InvoiceDetail {
     id: string
     number: string
     customer_name: string
+    customer_phone: string | null
+    business_type: string | null
+    notes: string | null
+    discount_amount: string
     issued_at: string
     voided_by: string | null
     voided_at: string | null
@@ -120,7 +126,8 @@ function invoiceStatus(row: InvoiceRow): { label: string; style: string } {
   return { label: 'Unpaid', style: 'text-warn bg-warn/12 ring-1 ring-warn/25' }
 }
 
-function previewTotal(lines: DraftLine[]): string {
+/** The server's own checks decide. This only shows what the form adds up to. */
+function previewTotal(lines: DraftLine[], delivery: string, discount: string): string {
   let sum = BigInt(0)
   for (const line of lines) {
     const price = parseRupees(line.unitPrice)
@@ -129,8 +136,14 @@ function previewTotal(lines: DraftLine[]): string {
       sum += price.cents * BigInt(qty)
     }
   }
+  const added = parseRupees(delivery)
+  if (added.ok) sum += added.cents
+  const off = parseRupees(discount)
+  if (off.ok) sum -= off.cents
   return formatRs(sum)
 }
+
+const invoicePath = (id: string) => `/api/admin/invoices/${encodeURIComponent(id)}`
 
 function InvoiceDetailModal({
   invoice,
@@ -140,6 +153,7 @@ function InvoiceDetailModal({
   onRecordPayment,
   onVoidInvoice,
   onReversePayment,
+  onOpenDoc,
 }: {
   invoice: InvoiceRow
   version: number
@@ -148,6 +162,7 @@ function InvoiceDetailModal({
   onRecordPayment: (inv: InvoiceRow) => void
   onVoidInvoice: (inv: InvoiceRow) => void
   onReversePayment: (inv: InvoiceRow, payment: InvoicePayment) => void
+  onOpenDoc: (id: string) => void
 }) {
   const { data, loading, error, reload } = usePolling<InvoiceDetail>(
     `/api/admin/invoices/${encodeURIComponent(invoice.id)}`,
@@ -171,7 +186,9 @@ function InvoiceDetailModal({
   for (const p of activePayments) {
     paidSum += fromDbNumeric(p.amount)
   }
-  const balanceCents = isVoided ? BigInt(0) : lineSum - paidSum
+  const discountCents = detail ? fromDbNumeric(detail.discount_amount) : BigInt(0)
+  const totalCents = lineSum - discountCents
+  const balanceCents = isVoided ? BigInt(0) : totalCents - paidSum
 
   return (
     <Modal open onClose={onClose} title={`Invoice ${invoice.number}`} width="max-w-2xl">
@@ -185,13 +202,26 @@ function InvoiceDetailModal({
             <div>
               <p className="text-xs text-muted-foreground">Customer</p>
               <p className="text-base font-semibold text-foreground">{detail?.customer_name ?? invoice.customer_name}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Issued {fmtColombo(detail?.issued_at ?? invoice.issued_at)}</p>
+              {(detail?.customer_phone || detail?.business_type) && (
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {[detail.customer_phone, detail.business_type].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              <p className="mt-1 text-xs text-muted-foreground">
+                Issued {fmtColombo(detail?.issued_at ?? invoice.issued_at)}
+                {invoice.quotation_number ? ` · From quotation ${invoice.quotation_number}` : ''}
+              </p>
             </div>
             <div className="text-right">
               <Badge className={invoiceStatus({ ...invoice, voided_at: detail?.voided_at ?? invoice.voided_at }).style}>
                 {invoiceStatus({ ...invoice, voided_at: detail?.voided_at ?? invoice.voided_at }).label}
               </Badge>
-              <p className="mt-2 text-xs text-muted-foreground">Total {formatRs(lineSum)}</p>
+              {discountCents > BigInt(0) && (
+                <p className="mt-2 text-xs text-muted-foreground">Discount -{formatRs(discountCents)}</p>
+              )}
+              <p className={`${discountCents > BigInt(0) ? '' : 'mt-2 '}text-xs text-muted-foreground`}>
+                Total {formatRs(totalCents)}
+              </p>
               <p className="font-semibold tabular-nums text-foreground">
                 {isVoided ? 'Voided' : `Balance ${formatRs(balanceCents)}`}
               </p>
@@ -309,6 +339,22 @@ function InvoiceDetailModal({
             )}
           </div>
 
+          {detail?.notes && (
+            <p className="whitespace-pre-wrap rounded-2xl bg-surface px-4 py-3 text-xs text-muted-foreground">{detail.notes}</p>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <Button icon={FileText} disabled={busy} onClick={() => onOpenDoc(invoice.id)}>
+              Open in Google Docs
+            </Button>
+            <Button variant="secondary" icon={Download} onClick={() => downloadDocument(invoicePath(invoice.id), 'pdf')}>
+              PDF
+            </Button>
+            <Button variant="secondary" icon={Download} onClick={() => downloadDocument(invoicePath(invoice.id), 'word')}>
+              Word
+            </Button>
+          </div>
+
           <div className="flex flex-wrap justify-between gap-2 pt-1">
             <div>
               {!isVoided && activePayments.length === 0 && (
@@ -343,6 +389,10 @@ export default function InvoicesPage() {
 
   const [issueOpen, setIssueOpen] = useState(false)
   const [customerName, setCustomerName] = useState('')
+  const [customerPhone, setCustomerPhone] = useState('')
+  const [businessType, setBusinessType] = useState('')
+  const [delivery, setDelivery] = useState('')
+  const [discount, setDiscount] = useState('')
   const [draftLines, setDraftLines] = useState<DraftLine[]>([{ ...EMPTY_LINE }])
   const [issueError, setIssueError] = useState('')
 
@@ -377,7 +427,11 @@ export default function InvoicesPage() {
       if (statusFilter === 'paid' && !isPaid) return false
       if (statusFilter === 'unpaid' && (isVoided || isPaid)) return false
       if (!q) return true
-      return inv.number.toLowerCase().includes(q) || inv.customer_name.toLowerCase().includes(q)
+      return (
+        inv.number.toLowerCase().includes(q) ||
+        inv.customer_name.toLowerCase().includes(q) ||
+        String(inv.quotation_number ?? '').includes(q)
+      )
     })
   }, [invoices, statusFilter, search])
 
@@ -395,6 +449,10 @@ export default function InvoicesPage() {
 
   const openIssue = () => {
     setCustomerName('')
+    setCustomerPhone('')
+    setBusinessType('')
+    setDelivery('')
+    setDiscount('')
     setDraftLines([{ ...EMPTY_LINE }])
     setIssueError('')
     setIssueOpen(true)
@@ -430,7 +488,7 @@ export default function InvoicesPage() {
       }))
       const created = await adminFetch<{ success: boolean; id: string; number: string }>('/api/admin/invoices', {
         method: 'POST',
-        body: JSON.stringify({ customerName, lines }),
+        body: JSON.stringify({ customerName, customerPhone, businessType, deliveryCharge: delivery, discount, lines }),
       })
       setIssueOpen(false)
       say(`Issued ${created.number}`)
@@ -508,6 +566,18 @@ export default function InvoicesPage() {
       accountsRes.reload()
     } catch (e) {
       setReverseError(e instanceof Error ? e.message : 'Could not reverse payment')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openDoc = async (id: string) => {
+    setBusy(true)
+    try {
+      const { created } = await openGoogleDoc(invoicePath(id))
+      if (created) say('Google Doc created in your Drive')
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'Could not create the Google Doc')
     } finally {
       setBusy(false)
     }
@@ -604,6 +674,9 @@ export default function InvoicesPage() {
                   const paidCents = fromDbNumeric(inv.paid)
                   const actions: RowAction[] = [
                     { label: 'View details & payments', onSelect: () => setSelected(inv) },
+                    { label: 'Open in Google Docs', onSelect: () => void openDoc(inv.id) },
+                    { label: 'Download PDF', onSelect: () => downloadDocument(invoicePath(inv.id), 'pdf') },
+                    { label: 'Download Word', onSelect: () => downloadDocument(invoicePath(inv.id), 'word') },
                   ]
                   if (!isVoided && balanceCents > BigInt(0)) {
                     actions.push({ label: 'Record payment', tone: 'ok', onSelect: () => openPayment(inv) })
@@ -667,6 +740,7 @@ export default function InvoicesPage() {
           onClose={() => setSelected(null)}
           onRecordPayment={(inv) => openPayment(inv)}
           onVoidInvoice={(inv) => openVoid(inv)}
+          onOpenDoc={(id) => void openDoc(id)}
           onReversePayment={(inv, payment) => {
             setReversingPay({ invoice: inv, payment })
             setReverseReason('')
@@ -686,6 +760,14 @@ export default function InvoicesPage() {
           <Field label="Customer name">
             <Input value={customerName} onChange={setCustomerName} placeholder="e.g. City Mart (Pvt) Ltd" autoFocus />
           </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Contact number">
+              <Input type="tel" value={customerPhone} onChange={setCustomerPhone} placeholder="074 123 4567" />
+            </Field>
+            <Field label="Business type">
+              <Input value={businessType} onChange={setBusinessType} placeholder="Bookshop" />
+            </Field>
+          </div>
 
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -771,9 +853,20 @@ export default function InvoicesPage() {
             ))}
           </div>
 
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Delivery charge (Rs.)">
+              <Input value={delivery} onChange={setDelivery} placeholder="0" />
+            </Field>
+            <Field label="Discount (Rs.)">
+              <Input value={discount} onChange={setDiscount} placeholder="0" />
+            </Field>
+          </div>
+
           <div className="flex items-center justify-between rounded-2xl bg-accent-soft px-4 py-3 text-sm">
             <span className="font-medium text-foreground">Invoice total (no tax)</span>
-            <span className="text-lg font-semibold tabular-nums text-foreground">{previewTotal(draftLines)}</span>
+            <span className="text-lg font-semibold tabular-nums text-foreground">
+              {previewTotal(draftLines, delivery, discount)}
+            </span>
           </div>
 
           {issueError && (

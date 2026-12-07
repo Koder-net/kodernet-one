@@ -48,6 +48,9 @@ export type QuotationDraftInput = {
   quoteDiscount?: QuoteDiscount;
   taxRate: string;
   notes?: string;
+  businessType?: string;
+  deliveryCents?: Cents;
+  advanceCents?: Cents;
   lines: QuotationDraftLine[];
   issueNow: boolean;
 };
@@ -75,7 +78,10 @@ export type QuoteCalculation = {
   taxableCents: Cents;
   taxRate: string;
   taxCents: Cents;
+  deliveryCents: Cents;
   totalCents: Cents;
+  advanceCents: Cents;
+  balanceCents: Cents;
 };
 
 const PERCENT_TEXT = /^(\d+)(?:\.(\d{1,2}))?$/;
@@ -130,10 +136,11 @@ function discountAmount(gross: Cents, discount: QuoteDiscount | undefined, label
 /**
  * Computes exact line totals, discounts, and tax for a quotation (QT1).
  * `taxRate` is always supplied explicitly as a parameter (e.g. "0" under D12 or "18").
+ * Delivery is added after discount and tax. The advance only lowers the balance (QT6).
  */
 export function calculateQuote(
   lines: readonly QuoteLineInput[],
-  options: { quoteDiscount?: QuoteDiscount; taxRate: string },
+  options: { quoteDiscount?: QuoteDiscount; taxRate: string; deliveryCents?: Cents; advanceCents?: Cents },
 ): Parsed<QuoteCalculation> {
   if (lines.length === 0) return { ok: false, reason: "A quotation needs at least 1 line" };
 
@@ -167,7 +174,12 @@ export function calculateQuote(
 
   const taxableCents = subtotalCents - quoteDisc.value;
   const taxCents = percentOf(taxableCents, checkedTax.value);
-  const totalCents = taxableCents + taxCents;
+  const deliveryCents = options.deliveryCents ?? ZERO;
+  if (deliveryCents < ZERO) return { ok: false, reason: "Delivery charge cannot be negative" };
+  const totalCents = taxableCents + taxCents + deliveryCents;
+  const advanceCents = options.advanceCents ?? ZERO;
+  if (advanceCents < ZERO) return { ok: false, reason: "Advance payment cannot be negative" };
+  if (advanceCents > totalCents) return { ok: false, reason: "Advance payment cannot exceed the total" };
 
   return {
     ok: true,
@@ -180,7 +192,10 @@ export function calculateQuote(
       taxableCents,
       taxRate: checkedTax.value,
       taxCents,
+      deliveryCents,
       totalCents,
+      advanceCents,
+      balanceCents: totalCents - advanceCents,
     },
   };
 }
@@ -238,7 +253,7 @@ export function discountToInput(discount: QuoteDiscount | undefined): QuoteDisco
   return { kind: "fixed", amount: toDbNumeric(discount.cents) };
 }
 
-function readOptionalPhone(raw: unknown): Parsed<string | undefined> {
+export function readOptionalPhone(raw: unknown): Parsed<string | undefined> {
   if (raw === undefined || raw === null) return { ok: true, value: undefined };
   if (typeof raw !== "string") return { ok: false, reason: "Customer phone must be text" };
   const trimmed = raw.trim();
@@ -249,7 +264,7 @@ function readOptionalPhone(raw: unknown): Parsed<string | undefined> {
   return { ok: true, value: trimmed };
 }
 
-function readOptionalEmail(raw: unknown): Parsed<string | undefined> {
+export function readOptionalEmail(raw: unknown): Parsed<string | undefined> {
   if (raw === undefined || raw === null) return { ok: true, value: undefined };
   if (typeof raw !== "string") return { ok: false, reason: "Customer email must be text" };
   const trimmed = raw.trim();
@@ -260,13 +275,23 @@ function readOptionalEmail(raw: unknown): Parsed<string | undefined> {
   return { ok: true, value: trimmed };
 }
 
-function readOptionalText(raw: unknown, label: string, max: number): Parsed<string | undefined> {
+export function readOptionalText(raw: unknown, label: string, max: number): Parsed<string | undefined> {
   if (raw === undefined || raw === null) return { ok: true, value: undefined };
   if (typeof raw !== "string") return { ok: false, reason: `${label} must be text` };
   const trimmed = raw.trim();
   if (trimmed === "") return { ok: true, value: undefined };
   if (trimmed.length > max) return { ok: false, reason: `${label} must be at most ${max} characters` };
   return { ok: true, value: trimmed };
+}
+
+/** An amount that may be left empty, which means zero. */
+export function parseOptionalAmount(raw: unknown, label: string): Parsed<Cents> {
+  if (raw === undefined || raw === null) return { ok: true, value: ZERO };
+  if (typeof raw !== "string") return { ok: false, reason: `${label} must be text, such as "5,000.00"` };
+  if (raw.trim() === "") return { ok: true, value: ZERO };
+  const money = parseRupees(raw);
+  if (!money.ok) return { ok: false, reason: `${label}: ${money.reason}` };
+  return { ok: true, value: money.cents };
 }
 
 /** Parses create/edit payload for QT3 quotations. Defaults taxRate to "0" (D12). */
@@ -298,6 +323,13 @@ export function parseQuotationDraft(body: unknown): Parsed<QuotationDraftInput> 
   const notes = readOptionalText(input.notes, "Notes", 2000);
   if (!notes.ok) return notes;
 
+  const businessType = readOptionalText(input.businessType, "Business type", 100);
+  if (!businessType.ok) return businessType;
+  const delivery = parseOptionalAmount(input.deliveryCharge, "Delivery charge");
+  if (!delivery.ok) return delivery;
+  const advance = parseOptionalAmount(input.advanceAmount, "Advance payment");
+  if (!advance.ok) return advance;
+
   if (!Array.isArray(input.lines) || input.lines.length === 0 || input.lines.length > 100) {
     return { ok: false, reason: "A quotation needs 1 to 100 lines" };
   }
@@ -326,6 +358,9 @@ export function parseQuotationDraft(body: unknown): Parsed<QuotationDraftInput> 
       quoteDiscount: quoteDiscount.value,
       taxRate: taxRate.value,
       notes: notes.value,
+      businessType: businessType.value,
+      deliveryCents: delivery.value,
+      advanceCents: advance.value,
       lines,
       issueNow,
     },

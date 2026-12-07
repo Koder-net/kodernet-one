@@ -448,6 +448,9 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | QT3 | Quote admin UI: create, edit, status. | QT1, QT2, F15 | — | Lines are picked from the catalog. Totals match QT1 output. |
 | QT4 | Quote PDF. | QT3 | — | PDF totals equal QT1 output. File names use only letters, digits, spaces, `.`, `_`, `-`. |
 | QT5 | Send a quote through the chosen channel. | QT4 | — | Each send is logged. Failures retry up to a documented limit. |
+| QT6 | Quotation entry as a POS-style screen: catalog tiles, tap to add, tap again to add one more. Delivery charge, advance payment and business type on a quotation. | QT3 | — | A quotation can be built by tapping tiles. The new amounts are stored, validated and included in the QT1 totals, with tests. |
+| QT7 | Quotations in the Kodernet letterhead format, created as Google Docs in the owner's Drive. PDF and Word use the same wording and rows. | QT4, QT6 | — | The document matches the owner's sample (header, details table, payment details, terms, signature). Google credentials come from env only and are never logged. |
+| QT8 | Convert a quotation into an invoice. The converted quotation moves to Invoices. | QT6, S4 | — | One live invoice per quotation, with the same lines, discount and delivery. An advance already received can be recorded as a payment in the same transaction. |
 
 ### Phase 5: hardware
 
@@ -467,6 +470,7 @@ Work in this table stays `todo` until a claimed row exists in Section 11. Column
 | S2 | Licence charges and instalment plans. | L3, S1 | — | A 12-month plan creates 12 charges with due dates. A payment sets `paid_at`. |
 | S3 | Reminders before the due date and during the warning week. | S2, QT5 | — | One reminder per charge per stage. No duplicates on retry. |
 | S4 | Invoices admin page, and a logged way to void an invoice or reverse a payment. | S1 | — | Owner to write. |
+| S5 | Invoices in the same letterhead format as quotations (PDF, Word, Google Doc), with contact number, business type, delivery charge and discount. | S4, QT7 | — | An invoice document matches the owner's sample, and its balance counts the discount everywhere an invoice total is used. |
 
 ### Phase 7: finance
 
@@ -514,7 +518,9 @@ lib/
   catalog/           PURE: price-sheet importer (F18), sheet reader (F13), import plan (F14)
   comms/             PURE apart from fetch: D13 WhatsApp/Email messaging and retry cap (QT5, S3)
   hardware/          PURE: supplier prices (HW1), purchase orders & FIFO allocation (HW2), stock ledger (HW3)
-  sales/             PURE: quotations & PDF (QT1–QT4), invoices and numbers (S1), charge reminders (S3)
+  sales/             PURE: quotations (QT1–QT3), invoices and numbers (S1), charge reminders (S3), PDF and Word documents (QT4, QT7, S5)
+  documents/         PURE: ZIP writer for Word files (QT7)
+  google/            Google Docs in the owner's Drive, over `fetch` (QT7, S5)
   finance/           PURE: expenses (FN1), account transactions (FN2), monthly profit (FN3)
   password.ts, totp.ts, session.ts, staff.ts   PURE apart from node:crypto (F8, F9)
   db.ts              PostgreSQL pool and `sql` tag (pg, D30, D35)
@@ -566,6 +572,7 @@ Answered:
 | Q16 | QT4: Approve `jspdf` as a runtime dependency for Quote PDF generation (already used in `D:\KODERNET\kodernet`). Run `npm audit` before installing. | Owner, chat 2026-12-05 ("Accept all recommended decisions"). Installed `jspdf` `^4.2.1`; `npm audit` returned 0 vulnerabilities before and after install. |
 | Q17 | L7: which database receives the live customer data — the existing `kodernetone`, or a new production database kept apart from development? | Owner, chat 2026-12-06: `kodernetone` on Aiven. Recorded as D32. |
 | Q18 | L8: which address goes into desktop POS builds, given that changing it again needs an update on every customer machine? | Owner, chat 2026-12-06: `kodernetone.vercel.app`, plus an address the server can send back, and keep the old server as a fallback. Recorded as D33. |
+| Q20 | QT6, QT7, QT8, S5: how should quotations and invoices be entered and produced? | Owner, chat 2026-12-07: enter quotations like a POS (tap items, tap again for one more); make them Google Docs on the existing Kodernet invoice template, with the title changed to QUOTATION; invoices follow the same format; a quotation can be converted to an invoice and then moves to Invoices. |
 
 ## 11. Work ledger
 
@@ -624,6 +631,10 @@ Agents update only their own row. Keep each cell short. Tasks appear here once c
 | FN4 | done | antigravity-2026-12-05-a | 2026-12-05 20:49 | `lib/db/profit.ts`, `app/api/admin/profit/route.ts`, `app/(admin)/page.tsx`, `tests/profit-db.test.ts`, `AGENTS.md` | `npm run check` (195 tests incl. DB profit aggregation test, 0 lint errors/warnings, tsc exit 0) and `npm run build` (54/54 static pages incl. `/` and `/api/admin/profit`): exit 0. `FN4_HTTP_LIVE_DB_OK`: `GET /api/admin/profit` returned `401` unauth, `400` bad month, `200` with 5 product lines (`2026-12`) against `kodernetone`, `204` `OPTIONS`. | Wired FN3 monthly profit report into `loadMonthlyProfitReport`, `/api/admin/profit?month=YYYY-MM`, and the Dashboard (`/`) Profit by Product Line panel with month selector and D11 open receivables card. Marked `done` under owner's standing permission. |
 | M1 | ready | antigravity-2026-12-07-a | 2026-12-07 06:15 | `AGENTS.md` | `git status`: clean on `main`. `npm test` on `main`: 210/210 passed (exit 0). `git diff --stat`: only `AGENTS.md` changed. Search for `development database`: no hit describes `kodernetone` as a development database. | Owner approved edits to Sections 0–7, 4, 8, 10, 11, 12 in the M1 task request (2026-12-07), and instructed working directly on `main` (deleted temporary worktree `../kodernet-one-M1` and branch `task/M1`). Updated header to Version 6, marked database as production (D32) across Sections 0, 2, 3, 4 (D21), 5.2, 7, 12; added low-priority notes to Q11/Q12/Q19; added Section 8 rows `F25` (Q19), `F26` (Q11), `F27` (Q12) under `Deferred, low priority (owner, 2026-12-07)`; moved D25 to `decided` from Q13; added Section 12 lesson. |
 | F30 | ready | claude-code-2026-12-07-c | 2026-12-07 12:45 | `lib/db.ts`, `lib/db/copy.ts`, `scripts/copy-database.ts`, `tests/{db,copy-database}.test.ts`, `.env.example`, `README.md`, `AGENTS.md`, `.env.local` (not in git) | `npm run check` (215 tests, lint, tsc) and `npm run build`: exit 0. Copied 3,602 rows in 34 tables and 9 sequences from Aiven; a second, separate comparison found no differences. Built app, local, on the new database: 15 admin GETs returned 200. No `POST /api/setup` (no migration in this change). Aiven was only read. Not run on Vercel. | D35. Owner chose to copy and connect without TLS (chat 2026-12-07), after being told what it exposes. Aiven had `sales-36`..`sales-41`, which are only in `stash@{0}` (QT6, QT7): applied to the new database from that file, so they are not in this checkout's list. Left to the owner: set `DATABASE_URL` and remove `DATABASE_CA_CERT` in Vercel, after one last copy. `stash@{0}` also changes `lib/db.ts`, so restoring it will conflict. Not committed. |
+| QT6 | ready | claude-code-2026-12-07-d | 2026-12-07 13:18 | `app/(admin)/quotations/{builder,page}.tsx`, `lib/sales/quotation.ts`, `lib/db/{quotations,migrations}.ts`, `db/sales.sql`, `tests/quotation.test.ts` | `npm run check` (229 tests, lint, tsc) and `npm run build`: exit 0. Browser, with writes blocked: two taps on a tile give quantity 2. | Restored from `stash@{0}` (quotation parts only; the stash is intact). No new dependency. Not committed. |
+| QT7 | ready | claude-code-2026-12-07-d | 2026-12-07 13:18 | `lib/sales/{document-content,document-docx,document-pdf,letterhead}.ts`, `lib/{documents/zip,google/drive,catalog/sheets,http}.ts`, `lib/db/quotation-sends.ts`, `app/api/admin/quotations/[id]/{pdf,doc}/`, `components/documents.ts`, `public/brand/document-header.png`, `scripts/google-sign-in.mjs`, `tests/{document-pdf,sales-documents}.test.ts`, `README.md`, `.env.example`; removed `lib/sales/quotation-pdf.ts`, `tests/quotation-pdf.test.ts` | Same check and build. PDF of the owner's sample data matched it page for page (different fonts). Real quotation PDF and Word: 200. New routes 401 unauth, 204 `OPTIONS`. **Google Doc creation has NOT run**: the owner must sign in first (README). | The service account cannot own Drive files, so the app uses the owner's OAuth token (`drive.file`) and uploads a `.docx` through the Drive API, which makes the Google Doc. No Docs API call. No new dependency. Header made from the owner's `header.svg`. Not committed. |
+| QT8 | ready | claude-code-2026-12-07-d | 2026-12-07 13:18 | `lib/db/{invoices,quotations}.ts`, `lib/sales/invoice.ts`, `app/api/admin/quotations/[id]/convert/`, `app/(admin)/quotations/{convert,page}.tsx` | Rolled-back transaction on the real schema: converted with an advance, left the quotation list, second convert refused, too-large advance stored nothing, voiding relisted it. Row counts and number sequences unchanged. | One live invoice per quotation is enforced by `FOR UPDATE` on the quotation, not by a unique index. Declined, expired, taxed and zero-price quotations are refused. Not committed. |
+| S5 | ready | claude-code-2026-12-07-d | 2026-12-07 13:18 | `app/(admin)/invoices/page.tsx`, `app/api/admin/invoices/`, `lib/db/{invoices,profit,migrations}.ts`, `lib/sales/invoice.ts`, `db/sales.sql` | `POST /api/setup` on production: run 1 applied `sales-42`..`sales-52` (11), run 2 applied `[]`. Rolled-back transaction: discount counted in balance and overpayment. Same check and build. | New personal fields on invoices: contact number, email, business type, notes, to print and send them. Invoice lines without a kind are matched to the catalog by name, so older ones group as hardware. Not committed. |
 
 ### 11.2 Archive
 
@@ -699,6 +710,8 @@ Agents add lessons here. Keep each one to a few lines, and say where you found i
 - The Aiven database `kodernetone` was production from 2026-12-06 to the move to the self-hosted server (D35). There is no development database (M1).
 - `scripts/copy-database.ts` copies `SOURCE_DATABASE_URL` into `DATABASE_URL`. `--replace` refuses a target changed since the last copy (recorded in the target's `copy_meta` schema). Do not run `stash@{0}`'s `scripts/backup/copy-to-vps.sh` now: it was written to overwrite the VPS database from Aiven (F30).
 - In the Git Bash tool, a heredoc can turn `\\` into `\`, which broke a `\\n` replacement of the CA certificate. Write such files with the editor (F30).
+- A Google service account has no Drive storage: `documents.create` answers 403 `PERMISSION_DENIED` even with the Docs and Drive APIs enabled. Files the app creates need a real user's OAuth token (QT7).
+- Quotation and invoice documents share one layout in `lib/sales/document-content.ts`; change wording there so PDF, Word and Google Doc stay the same (S5).
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

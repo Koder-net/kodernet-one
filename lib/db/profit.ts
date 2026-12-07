@@ -81,7 +81,7 @@ export async function loadMonthlyProfitReport(
       `SELECT COALESCE(SUM(GREATEST(0, total - paid)), 0)::numeric(14,2) AS unpaid_invoices
        FROM (
          SELECT
-           (SELECT COALESCE(SUM(l.unit_price * l.quantity), 0) FROM invoice_lines l WHERE l.invoice_id = i.id) AS total,
+           (SELECT COALESCE(SUM(l.unit_price * l.quantity), 0) FROM invoice_lines l WHERE l.invoice_id = i.id) - i.discount_amount AS total,
            (SELECT COALESCE(SUM(p.amount), 0) FROM invoice_payments p WHERE p.invoice_id = i.id AND p.reversed_at IS NULL) AS paid
          FROM invoices i
          WHERE i.voided_at IS NULL

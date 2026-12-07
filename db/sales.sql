@@ -153,3 +153,24 @@ CREATE TABLE IF NOT EXISTS charge_reminders (
 
 CREATE INDEX IF NOT EXISTS charge_reminders_sent_at_idx
   ON charge_reminders (sent_at);
+
+-- Quotation document fields (QT6, QT7). quote_number is the printed number, less 100.
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS quote_number BIGSERIAL;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS business_type TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS delivery_charge NUMERIC(14,2) NOT NULL DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(14,2) NOT NULL DEFAULT 0;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS google_doc_id TEXT;
+ALTER TABLE quotation_lines ADD COLUMN IF NOT EXISTS item_kind TEXT;
+
+-- Invoice document fields and the quotation an invoice came from (QT8, S5).
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_phone TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_email TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS business_type TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(14,2) NOT NULL DEFAULT 0;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS quotation_id TEXT REFERENCES quotations (id);
+CREATE INDEX IF NOT EXISTS invoices_quotation_idx ON invoices (quotation_id);
+ALTER TABLE invoice_lines ADD COLUMN IF NOT EXISTS item_kind TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS google_doc_id TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS google_doc_hash TEXT;
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS google_doc_hash TEXT;

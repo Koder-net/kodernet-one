@@ -13,7 +13,8 @@ import {
   type RequestedChannel,
   type SendAttemptSummary,
 } from "../comms/messaging.ts";
-import { renderQuotationPdfBytes, sanitizeQuoteFilename } from "../sales/quotation-pdf.ts";
+import { buildQuotationContent, quotationReference } from "../sales/document-content.ts";
+import { renderDocumentPdfBytes, sanitizeDocumentFilename } from "../sales/document-pdf.ts";
 import { getQuotationDetail } from "./quotations.ts";
 import type { QueryClient } from "./transaction.ts";
 
@@ -138,8 +139,8 @@ export async function sendAndLogQuotation(
   if (!targets.ok) return { ok: false, reason: targets.reason, status: 400 };
 
   const message = buildQuotationMessage(quote);
-  const pdfBytes = renderQuotationPdfBytes(quote);
-  const filename = sanitizeQuoteFilename(quote.customerName, quote.id);
+  const pdfBytes = renderDocumentPdfBytes(buildQuotationContent(quote));
+  const filename = sanitizeDocumentFilename("Quotation", quote.customerName, quotationReference(quote));
 
   const results: SendAttemptSummary[] = [];
   for (const target of targets.value) {

@@ -31,3 +31,18 @@ export function clientIp(headers: Headers): string {
     'unknown'
   )
 }
+
+export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+/** A file the browser saves. `filename` must already be free of quotes and line breaks. */
+export function download(bytes: Uint8Array, contentType: string, filename: string) {
+  return new Response(new Uint8Array(bytes), {
+    status: 200,
+    headers: {
+      ...CORS,
+      'Content-Type': contentType,
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    },
+  })
+}

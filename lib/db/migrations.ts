@@ -948,4 +948,106 @@ CREATE INDEX IF NOT EXISTS charge_reminders_sent_at_idx
   ON charge_reminders (sent_at)
 `,
   },
+  {
+    id: "sales-36-quotations-quote-number",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS quote_number BIGSERIAL
+`,
+  },
+  {
+    id: "sales-37-quotations-business-type",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS business_type TEXT
+`,
+  },
+  {
+    id: "sales-38-quotations-delivery-charge",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS delivery_charge NUMERIC(14,2) NOT NULL DEFAULT 0
+`,
+  },
+  {
+    id: "sales-39-quotations-advance-amount",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS advance_amount NUMERIC(14,2) NOT NULL DEFAULT 0
+`,
+  },
+  {
+    id: "sales-40-quotations-google-doc-id",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS google_doc_id TEXT
+`,
+  },
+  {
+    id: "sales-41-quotation-lines-item-kind",
+    sql: `
+ALTER TABLE quotation_lines ADD COLUMN IF NOT EXISTS item_kind TEXT
+`,
+  },
+  {
+    id: "sales-42-invoices-customer-phone",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_phone TEXT
+`,
+  },
+  {
+    id: "sales-43-invoices-customer-email",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_email TEXT
+`,
+  },
+  {
+    id: "sales-44-invoices-business-type",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS business_type TEXT
+`,
+  },
+  {
+    id: "sales-45-invoices-notes",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS notes TEXT
+`,
+  },
+  {
+    id: "sales-46-invoices-discount-amount",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(14,2) NOT NULL DEFAULT 0
+`,
+  },
+  {
+    id: "sales-47-invoices-quotation-id",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS quotation_id TEXT REFERENCES quotations (id)
+`,
+  },
+  {
+    id: "sales-48-invoices-quotation-index",
+    sql: `
+CREATE INDEX IF NOT EXISTS invoices_quotation_idx ON invoices (quotation_id)
+`,
+  },
+  {
+    id: "sales-49-invoice-lines-item-kind",
+    sql: `
+ALTER TABLE invoice_lines ADD COLUMN IF NOT EXISTS item_kind TEXT
+`,
+  },
+  {
+    id: "sales-50-invoices-google-doc-id",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS google_doc_id TEXT
+`,
+  },
+  {
+    id: "sales-51-invoices-google-doc-hash",
+    sql: `
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS google_doc_hash TEXT
+`,
+  },
+  {
+    id: "sales-52-quotations-google-doc-hash",
+    sql: `
+ALTER TABLE quotations ADD COLUMN IF NOT EXISTS google_doc_hash TEXT
+`,
+  },
 ];

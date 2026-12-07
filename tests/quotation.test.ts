@@ -62,7 +62,7 @@ test("each line copies the name and price from the catalog inside one transactio
 
   assert.equal(result.ok, true);
   const line = db.calls.find((call) => call.text.includes("quotation_lines"));
-  assert.match(line?.text ?? "", /SELECT \$1, \$2, \$3, id, name, price, \$4 FROM catalog_items/);
+  assert.match(line?.text ?? "", /SELECT \$1, \$2, \$3, id, name, price, \$4, kind FROM catalog_items/);
   assert.deepEqual([db.calls[0].text, db.calls.at(-1)?.text], ["BEGIN", "COMMIT"]);
 });
 
