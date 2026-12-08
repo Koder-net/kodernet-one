@@ -34,6 +34,27 @@ describe("parseCatalogItemInput", () => {
     }
   });
 
+  it("validates optional software features and ignores features on hardware", () => {
+    const withFeatures = parseCatalogItemInput({
+      name: "Custom POS",
+      kind: "software",
+      price: "25,000",
+      features: [{ feature: "POS", includes: "Billing & receipts" }],
+    });
+    assert.equal(withFeatures.ok, true);
+    if (withFeatures.ok) {
+      assert.deepEqual(withFeatures.value.features, [{ feature: "POS", includes: "Billing & receipts" }]);
+    }
+
+    const badFeature = parseCatalogItemInput({
+      name: "Custom POS",
+      kind: "software",
+      price: "25,000",
+      features: [{ feature: "", includes: "No name" }],
+    });
+    assert.equal(badFeature.ok, false);
+  });
+
   it("refuses hardware without valid condition or zero price", () => {
     assert.equal(
       parseCatalogItemInput({ name: "Scanner", kind: "hardware", price: "1000" }).ok,

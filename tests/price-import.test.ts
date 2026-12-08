@@ -87,6 +87,7 @@ test("Brand New maps to new, and cell text is trimmed before matching", () => {
       priceCents: BigInt(4000000),
       condition: null,
       description: "Counter",
+      features: [],
     },
     {
       code: "cash-drawer-new",
@@ -95,23 +96,87 @@ test("Brand New maps to new, and cell text is trimmed before matching", () => {
       priceCents: BigInt(1250000),
       condition: "new",
       description: "",
+      features: [],
     },
   ]);
 });
 
-test("feature tabs are not imported", () => {
-  const features = [["Feature"], ["Whatsapp integrated "]];
+test("feature tabs attach Features and What it includes to each software package", () => {
   const result = importWorkbook({
-    "Software Packages": [SOFTWARE_HEADER],
+    "Software Packages": csvFixture("software-packages.csv"),
     Hardware: [HARDWARE_HEADER],
-    Mobile: features,
-    Basic: features,
-    "Pro Offline": features,
-    "Pro Online": features,
-    "Pro Max": features,
+    Mobile: [
+      ["Kodernet POS Mobile", "Rs. 15,000"],
+      ["Feature", "What it includes"],
+      ["POS", "Product grid, category filters, search and shopping cart"],
+    ],
+    Basic: [
+      ["Kodernet POS Basic", "Rs. 40,000"],
+      ["Feature", "What it includes"],
+      ["Dashboard", "date filters, sales and low stock"],
+      ["Billing / POS", "barcode and SKU, held bills, discounts, tax, cash/card/transfer/credit, receipts"],
+    ],
+    "Pro Offline": [
+      ["Kodernet POS Pro Offline", "Rs. 80,000"],
+      ["Feature", "What it includes"],
+      ["Cashier sessions", "opening float, payment breakdown"],
+    ],
+    "Pro Online": [
+      ["Kodernet POS Pro Online", "Rs. 92,500"],
+      ["Feature", "What it includes"],
+      ["", ""],
+      ["Whatsapp integrated ", " Send bills through whatsapp "],
+    ],
+    "Pro Max": [
+      ["Kodernet POS Pro Max", "Rs. 125,000"],
+      ["Feature", "What it includes"],
+      ["E-commerce website", "Complete e-commerce website"],
+    ],
   });
 
-  assert.deepEqual(result, { items: [], issues: [] });
+  assert.deepEqual(result.issues, []);
+  const byCode = new Map(result.items.map((item) => [item.code, item]));
+  assert.deepEqual(byCode.get("kodernet-pos-mobile")?.features, [
+    { feature: "POS", includes: "Product grid, category filters, search and shopping cart" },
+  ]);
+  assert.deepEqual(byCode.get("kodernet-pos-basic")?.features, [
+    { feature: "Dashboard", includes: "date filters, sales and low stock" },
+    {
+      feature: "Billing / POS",
+      includes: "barcode and SKU, held bills, discounts, tax, cash/card/transfer/credit, receipts",
+    },
+  ]);
+  assert.deepEqual(byCode.get("kodernet-pos-pro-offline")?.features, [
+    { feature: "Cashier sessions", includes: "opening float, payment breakdown" },
+  ]);
+  assert.deepEqual(byCode.get("kodernet-pos-pro-online")?.features, [
+    { feature: "Whatsapp integrated", includes: "Send bills through whatsapp" },
+  ]);
+  assert.deepEqual(byCode.get("kodernet-pos-pro-max")?.features, [
+    { feature: "E-commerce website", includes: "Complete e-commerce website" },
+  ]);
+});
+
+test("bad feature tabs or blank feature names report issues", () => {
+  const result = importWorkbook({
+    "Software Packages": [SOFTWARE_HEADER, ["Kodernet POS Basic", "40,000", "Counter"]],
+    Hardware: [HARDWARE_HEADER],
+    Basic: [
+      ["Kodernet POS Basic", "Rs. 40,000"],
+      ["Feature", "What it includes"],
+      ["", "missing feature name"],
+      ["Dashboard", "sales and low stock"],
+    ],
+    "Pro Offline": [["Not a feature header"]],
+  });
+
+  assert.deepEqual(result.items[0].features, [
+    { feature: "Dashboard", includes: "sales and low stock" },
+  ]);
+  assert.deepEqual(result.issues, [
+    { tab: "Basic", rowNumber: 3, reason: "the feature name is empty" },
+    { tab: "Pro Offline", rowNumber: 1, reason: "missing column: Feature" },
+  ]);
 });
 
 test("bad rows are reported with their sheet row number and skipped", () => {

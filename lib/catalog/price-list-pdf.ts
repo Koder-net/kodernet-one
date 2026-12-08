@@ -202,37 +202,157 @@ export function renderPriceListPdfBytes(options: PriceListPdfOptions): Uint8Arra
   // 2. Software Packages
   if (software.length > 0) {
     drawSectionBar("Software Packages", software.length);
+    const featColX = LEFT + 3;
+    const featColW = 46;
+    const incColX = LEFT + 52;
+    const incColW = RIGHT - incColX - 3;
+    const lineStep = 3.8;
+
+    const drawTextLines = (lines: readonly string[], x: number, baselineY: number): void => {
+      for (let i = 0; i < lines.length; i++) {
+        doc.text(lines[i], x, baselineY + i * lineStep);
+      }
+    };
+
+    const drawFeatureHeaderBar = (): void => {
+      doc.setFillColor(238, 243, 234);
+      doc.setDrawColor(216, 226, 215);
+      doc.rect(LEFT, y, CONTENT_WIDTH, 6.5, "FD");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.2);
+      doc.setTextColor(39, 56, 44);
+      doc.text("Feature", featColX, y + 4.4);
+      doc.text("What it includes", incColX, y + 4.4);
+      y += 6.5;
+    };
+
+    const drawContinuationHeader = (pkgName: string, priceText: string): void => {
+      doc.setFillColor(244, 247, 242);
+      doc.setDrawColor(216, 226, 215);
+      doc.rect(LEFT, y, CONTENT_WIDTH, 6.2, "FD");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.5);
+      doc.setTextColor(39, 56, 44);
+      doc.text(`${pkgName} — Features (continued)`, LEFT + 3, y + 4.3);
+      doc.setFont("helvetica", "normal");
+      doc.text(priceText, RIGHT - 3, y + 4.3, { align: "right" });
+      y += 6.2;
+      drawFeatureHeaderBar();
+    };
+
     for (const item of software) {
       const priceText = formatRs(fromDbNumeric(item.price));
+      const features = item.features ?? [];
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(10.5);
-      const nameLines = doc.splitTextToSize(item.name, CONTENT_WIDTH - 46) as string[];
+      doc.setFontSize(11);
+      const nameLines = doc.splitTextToSize(item.name, CONTENT_WIDTH - 48) as string[];
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      const descLines = item.description
-        ? (doc.splitTextToSize(item.description, CONTENT_WIDTH - 46) as string[])
-        : [];
-      const rowHeight = Math.max(12, nameLines.length * 4.8 + descLines.length * 4 + 5);
-      ensureRoom(rowHeight);
+      doc.setFontSize(8.8);
+      const cleanDesc = item.description.replace(/\s*\n+\s*/g, " · ").trim();
+      const descLines = cleanDesc ? (doc.splitTextToSize(cleanDesc, CONTENT_WIDTH - 48) as string[]) : [];
+
+      if (features.length === 0) {
+        const rowHeight = Math.max(12, nameLines.length * 4.8 + descLines.length * 4 + 5);
+        ensureRoom(rowHeight);
+
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(10.5);
+        doc.setTextColor(20, 27, 22);
+        drawTextLines(nameLines, LEFT + 2, y + 4.5);
+        doc.text(priceText, RIGHT - 2, y + 4.5, { align: "right" });
+
+        if (descLines.length > 0) {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(9);
+          doc.setTextColor(93, 102, 95);
+          drawTextLines(descLines, LEFT + 2, y + 4.5 + nameLines.length * 4.8);
+        }
+
+        doc.setDrawColor(224, 229, 225);
+        doc.line(LEFT, y + rowHeight - 1, RIGHT, y + rowHeight - 1);
+        y += rowHeight + 1;
+        continue;
+      }
+
+      const featureRows = features.map((entry) => {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8.3);
+        const featLines = doc.splitTextToSize(entry.feature, featColW) as string[];
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.3);
+        const incText = entry.includes.replace(/\s*\n+\s*/g, " ").trim() || "-";
+        const incLines = doc.splitTextToSize(incText, incColW) as string[];
+        const rowH = Math.max(featLines.length, incLines.length) * lineStep + 3;
+        return { featLines, incLines, rowH };
+      });
+
+      const headerBoxH = Math.max(
+        11.5,
+        nameLines.length * 4.8 + (descLines.length > 0 ? descLines.length * 3.8 + 1.5 : 0) + 5.5,
+      );
+      // Keep package header attached to its table header and first feature row.
+      ensureRoom(headerBoxH + 6.5 + featureRows[0].rowH + 1);
+
+      doc.setFillColor(244, 247, 242);
+      doc.setDrawColor(216, 226, 215);
+      doc.rect(LEFT, y, CONTENT_WIDTH, headerBoxH, "FD");
 
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(10.5);
+      doc.setFontSize(11);
       doc.setTextColor(20, 27, 22);
-      doc.text(nameLines, LEFT + 2, y + 4.5);
-      doc.text(priceText, RIGHT - 2, y + 4.5, { align: "right" });
+      drawTextLines(nameLines, LEFT + 3, y + 5.2);
+      doc.text(priceText, RIGHT - 3, y + 5.2, { align: "right" });
 
       if (descLines.length > 0) {
         doc.setFont("helvetica", "normal");
-        doc.setFontSize(9);
+        doc.setFontSize(8.8);
         doc.setTextColor(93, 102, 95);
-        doc.text(descLines, LEFT + 2, y + 4.5 + nameLines.length * 4.8);
+        drawTextLines(descLines, LEFT + 3, y + 5.2 + nameLines.length * 4.8);
       }
 
-      doc.setDrawColor(224, 229, 225);
-      doc.line(LEFT, y + rowHeight - 1, RIGHT, y + rowHeight - 1);
-      y += rowHeight + 1;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(93, 102, 95);
+      doc.text(
+        `${features.length} ${features.length === 1 ? "feature" : "features"}`,
+        RIGHT - 3,
+        y + headerBoxH - 2.4,
+        { align: "right" },
+      );
+
+      y += headerBoxH;
+      drawFeatureHeaderBar();
+
+      featureRows.forEach((row, idx) => {
+        if (y + row.rowH > BOTTOM) {
+          nextPage();
+          drawContinuationHeader(item.name, priceText);
+        }
+
+        if (idx % 2 === 1) {
+          doc.setFillColor(250, 251, 250);
+        } else {
+          doc.setFillColor(255, 255, 255);
+        }
+        doc.setDrawColor(224, 229, 225);
+        doc.rect(LEFT, y, CONTENT_WIDTH, row.rowH, "FD");
+
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8.3);
+        doc.setTextColor(28, 38, 32);
+        drawTextLines(row.featLines, featColX, y + 4);
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.3);
+        doc.setTextColor(75, 85, 78);
+        drawTextLines(row.incLines, incColX, y + 4);
+
+        y += row.rowH;
+      });
+
+      y += 5;
     }
-    y += 4;
+    y += 3;
   }
 
   // 3. Hardware (with product photos)

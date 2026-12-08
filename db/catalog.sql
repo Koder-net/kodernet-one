@@ -58,3 +58,6 @@ CREATE TABLE IF NOT EXISTS catalog_package_items (
 
 CREATE INDEX IF NOT EXISTS catalog_package_items_pkg_idx
   ON catalog_package_items (package_id);
+
+-- Software package Feature / What it includes rows from the five feature tabs (F33).
+ALTER TABLE catalog_items ADD COLUMN IF NOT EXISTS features JSONB NOT NULL DEFAULT '[]'::jsonb;

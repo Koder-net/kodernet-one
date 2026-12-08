@@ -11,7 +11,7 @@ export type { QueryClient };
 const LOCK_KEY = 730_002;
 
 const SELECT_ITEMS =
-  "SELECT id, code, kind, name, item_condition, description, price FROM catalog_items ORDER BY code";
+  "SELECT id, code, kind, name, item_condition, description, features, price FROM catalog_items ORDER BY code";
 
 async function storedItems(client: QueryClient): Promise<StoredItem[]> {
   return (await client.query(SELECT_ITEMS)).rows as StoredItem[];
@@ -53,18 +53,18 @@ export function commitImport(
     const update = (id: string, item: CatalogItem) =>
       client.query(
         `UPDATE catalog_items
-         SET kind = $2, name = $3, item_condition = $4, description = $5, price = $6, updated_at = now()
+         SET kind = $2, name = $3, item_condition = $4, description = $5, features = $6, price = $7, updated_at = now()
          WHERE id = $1`,
-        [id, item.kind, item.name, item.condition, item.description, toDbNumeric(item.priceCents)],
+        [id, item.kind, item.name, item.condition, item.description, JSON.stringify(item.features), toDbNumeric(item.priceCents)],
       );
 
     for (const item of plan.added) {
       const id = randomUUID();
       const price = toDbNumeric(item.priceCents);
       await client.query(
-        `INSERT INTO catalog_items (id, code, kind, name, item_condition, description, price)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [id, item.code, item.kind, item.name, item.condition, item.description, price],
+        `INSERT INTO catalog_items (id, code, kind, name, item_condition, description, features, price)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [id, item.code, item.kind, item.name, item.condition, item.description, JSON.stringify(item.features), price],
       );
       await addHistory(id, null, price);
     }

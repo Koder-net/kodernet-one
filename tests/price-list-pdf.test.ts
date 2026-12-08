@@ -56,7 +56,25 @@ describe("price list PDF", () => {
         name: "Kodernet POS Pro Offline",
         item_condition: null,
         description: "Full local shop management",
+        features: [
+          { feature: "Cashier sessions", includes: "opening float, payment breakdown, refunds" },
+          { feature: "Repairs", includes: "device/accessories, estimate, job board" },
+        ],
         price: "80000.00",
+        updated_at: "2026-12-07T00:00:00.000Z",
+      },
+      {
+        id: "sw-2",
+        code: "kodernet-pos-pro-max",
+        kind: "software",
+        name: "Kodernet POS Pro Max",
+        item_condition: null,
+        description: "Pro Online + E-commerce website",
+        features: Array.from({ length: 42 }, (_, idx) => ({
+          feature: `Max Feature ${idx + 1}`,
+          includes: `Included capability detail number ${idx + 1} for online and store sync`,
+        })),
+        price: "125000.00",
         updated_at: "2026-12-07T00:00:00.000Z",
       },
       {
@@ -90,6 +108,10 @@ describe("price list PDF", () => {
     assert.ok(body.includes("PRICE LIST"));
     assert.ok(body.includes("Starter Retail Bundle"));
     assert.ok(body.includes("Kodernet POS Pro Offline"));
+    assert.ok(body.includes("Cashier sessions"));
+    assert.ok(body.includes("opening float, payment breakdown, refunds"));
+    assert.ok(body.includes("Max Feature 42"));
+    assert.ok(body.includes("Features \\(continued\\)"));
     assert.ok(body.includes("Cash Drawer \\(Brand New\\)"));
     assert.ok(body.includes("Rs. 90,000.00"));
     assert.ok(body.includes("07 Dec 2026"));

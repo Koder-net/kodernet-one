@@ -3,7 +3,16 @@
 // Nothing here logs, and no reason ever holds a credential.
 
 import { createPrivateKey, createSign, type KeyObject } from "node:crypto";
-import { CATALOG_TABS, toSheetRows, type ImportIssue, type SheetRow } from "./price-import.ts";
+import {
+  ALL_SHEET_TABS,
+  CATALOG_TABS,
+  FEATURE_TABS,
+  parseFeatureTab,
+  toSheetRows,
+  type FeatureTabData,
+  type ImportIssue,
+  type SheetRow,
+} from "./price-import.ts";
 
 // Fixed here, so a bad key file cannot send a signed request somewhere else.
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -20,7 +29,7 @@ export type SheetsConfig = {
 export type SheetsDeps = { fetch: typeof fetch; now: Date };
 
 export type PriceRowsResult =
-  | { ok: true; rows: SheetRow[]; issues: ImportIssue[] }
+  | { ok: true; rows: SheetRow[]; features: FeatureTabData[]; issues: ImportIssue[] }
   | { ok: false; reason: string };
 
 type Failure = { ok: false; reason: string };
@@ -119,33 +128,45 @@ async function accessToken(config: SheetsConfig, deps: SheetsDeps): Promise<{ ok
   return typeof token === "string" && token !== "" ? { ok: true, token } : fail("Google sent no access token");
 }
 
-/** Reads the Software Packages and Hardware tabs. The feature tabs are not read. */
+/** Reads the Software Packages, Hardware, and five software feature tabs. */
 export async function fetchPriceRows(config: SheetsConfig, deps: SheetsDeps): Promise<PriceRowsResult> {
   const signedIn = await accessToken(config, deps);
   if (!signedIn.ok) return signedIn;
 
   const url = new URL(`${SHEETS_URL}/${config.spreadsheetId}/values:batchGet`);
-  for (const tab of CATALOG_TABS) url.searchParams.append("ranges", `'${tab}'`);
+  for (const tab of ALL_SHEET_TABS) url.searchParams.append("ranges", `'${tab}'`);
   const answer = await request(deps, url.href, { headers: { authorization: `Bearer ${signedIn.token}` } });
   if (!answer.ok) return answer;
   if (!answer.success) return refused("sheet read", answer.status, answer.body);
 
   // The answer lists the ranges in the order they were asked for.
   const ranges = record(answer.body).valueRanges;
-  if (!Array.isArray(ranges) || ranges.length !== CATALOG_TABS.length) {
+  if (!Array.isArray(ranges) || ranges.length !== ALL_SHEET_TABS.length) {
     return fail("Google sent an answer with no sheet values");
   }
 
-  const rows: SheetRow[] = [];
-  const issues: ImportIssue[] = [];
-  CATALOG_TABS.forEach((tab, index) => {
-    const values = record(ranges[index]).values;
-    const lines = Array.isArray(values)
+  const toLines = (rawRange: unknown): string[][] => {
+    const values = record(rawRange).values;
+    return Array.isArray(values)
       ? values.map((line) => (Array.isArray(line) ? line.map((cell) => String(cell)) : []))
       : [];
-    const sheet = toSheetRows(tab, lines);
+  };
+
+  const rows: SheetRow[] = [];
+  const features: FeatureTabData[] = [];
+  const issues: ImportIssue[] = [];
+
+  CATALOG_TABS.forEach((tab, index) => {
+    const sheet = toSheetRows(tab, toLines(ranges[index]));
     rows.push(...sheet.rows);
     issues.push(...sheet.issues);
   });
-  return { ok: true, rows, issues };
+
+  FEATURE_TABS.forEach((tab, index) => {
+    const parsed = parseFeatureTab(tab, toLines(ranges[CATALOG_TABS.length + index]));
+    features.push(parsed.data);
+    issues.push(...parsed.issues);
+  });
+
+  return { ok: true, rows, features, issues };
 }

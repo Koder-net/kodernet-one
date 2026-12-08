@@ -11,6 +11,7 @@ const item = (code: string, rupees: number, changes: Partial<CatalogItem> = {}):
   priceCents: BigInt(rupees * 100),
   condition: null,
   description: "",
+  features: [],
   ...changes,
 });
 
@@ -21,6 +22,7 @@ const row = (code: string, price: string, changes: Partial<StoredItem> = {}): St
   name: code,
   item_condition: null,
   description: "",
+  features: [],
   price,
   ...changes,
 });
@@ -111,4 +113,24 @@ test("a failed write rolls the whole import back", async () => {
 
   assert.equal(calls.at(-1)?.text, "ROLLBACK");
   assert.ok(!calls.some((c) => c.text === "COMMIT"));
+});
+
+test("feature changes are detected as detailChanges while matching features stay unchanged", () => {
+  const feats = [{ feature: "Dashboard", includes: "sales and low stock" }];
+  const plan = planImport(
+    [
+      item("unchanged-pkg", 400, { features: feats }),
+      item("updated-pkg", 800, { features: [{ feature: "Repairs", includes: "job board" }] }),
+    ],
+    [
+      row("unchanged-pkg", "400.00", { features: feats }),
+      row("updated-pkg", "800.00", { features: [] }),
+    ],
+  );
+
+  assert.equal(plan.unchanged, 1);
+  assert.deepEqual(
+    plan.detailChanges.map((d) => d.item.code),
+    ["updated-pkg"],
+  );
 });

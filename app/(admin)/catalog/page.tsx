@@ -8,6 +8,7 @@ import {
   Download,
   History,
   Layers,
+  ListChecks,
   Minus,
   PackagePlus,
   Plus,
@@ -45,6 +46,11 @@ import { computePackageRetailCents, formatPackageSummary } from '@/lib/catalog/p
 import { ProductThumb } from '@/components/ProductThumb'
 import { downloadCatalogPriceListPdf } from '@/components/price-list-download'
 
+interface SoftwareFeature {
+  feature: string
+  includes: string
+}
+
 interface PackageIncludedItem {
   itemId: string
   name: string
@@ -61,6 +67,7 @@ interface Item {
   name: string
   item_condition: 'new' | 'used' | null
   description: string
+  features?: SoftwareFeature[]
   price: string
   updated_at: string
   packageItems?: PackageIncludedItem[]
@@ -228,6 +235,152 @@ function ItemHistory({ item }: { item: Item }) {
   )
 }
 
+function ItemDetailModal({
+  item,
+  onClose,
+  onEdit,
+}: {
+  item: Item
+  onClose: () => void
+  onEdit: (item: Item) => void
+}) {
+  const features = item.features ?? []
+  const packageItems = item.packageItems ?? []
+  const isPackage = item.kind === 'package'
+  const { data, loading, error, reload } = usePolling<{
+    history: HistoryRow[]
+  }>(isPackage ? null : `/api/admin/catalog?item=${encodeURIComponent(item.id)}`)
+
+  const retailCents = isPackage
+    ? computePackageRetailCents(
+        packageItems.map((sub) => ({ unitPriceCents: fromDbNumeric(sub.unitPrice), quantity: sub.quantity })),
+      )
+    : BigInt(0)
+  const desc = customDescriptionOf(item)
+
+  return (
+    <Modal open onClose={onClose} title={item.name} width="max-w-2xl">
+      <div className="space-y-5">
+        <div className="flex items-start gap-3.5 rounded-2xl bg-surface p-4">
+          <ProductThumb name={item.name} kind={item.kind} size="md" />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge className={kindBadgeClass(item.kind)}>
+                {item.item_condition ? `${item.kind}, ${item.item_condition}` : item.kind}
+              </Badge>
+              {features.length > 0 && (
+                <Badge className="bg-accent-soft text-accent">
+                  {features.length} {features.length === 1 ? 'feature' : 'features'}
+                </Badge>
+              )}
+              <span className="ml-auto text-base font-semibold tabular-nums text-foreground">
+                {fmtMoney(item.price)}
+              </span>
+            </div>
+            {desc && <p className="mt-2 text-sm text-muted-foreground whitespace-pre-line">{desc}</p>}
+            <p className="mt-2 text-xs text-faint">Updated {fmtColombo(item.updated_at)}</p>
+          </div>
+        </div>
+
+        {features.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-foreground">Features &amp; What it includes</h4>
+              <span className="text-xs text-muted-foreground">
+                {features.length} {features.length === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+
+            <ul className="divide-y divide-border rounded-2xl ring-1 ring-inset ring-border sm:hidden">
+              {features.map((row, idx) => (
+                <li key={`${row.feature}-${idx}`} className="px-3.5 py-2.5 text-sm">
+                  <p className="font-medium text-foreground">{row.feature}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{row.includes || '—'}</p>
+                </li>
+              ))}
+            </ul>
+
+            <div className="hidden overflow-hidden rounded-2xl ring-1 ring-inset ring-border sm:block">
+              <table className="w-full text-sm">
+                <thead className="bg-surface text-left text-xs font-medium text-muted-foreground">
+                  <tr>
+                    <th className="w-[34%] px-4 py-2.5 font-medium">Feature</th>
+                    <th className="px-4 py-2.5 font-medium">What it includes</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {features.map((row, idx) => (
+                    <tr key={`${row.feature}-${idx}`} className="align-top">
+                      <td className="px-4 py-2.5 font-medium text-foreground">{row.feature}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground leading-relaxed">{row.includes || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {isPackage && packageItems.length > 0 && (
+          <section className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-foreground">Included items</h4>
+              {retailCents > BigInt(0) && (
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  Items total: {formatRs(retailCents)}
+                </span>
+              )}
+            </div>
+            <ul className="divide-y divide-border rounded-2xl ring-1 ring-inset ring-border">
+              {packageItems.map((sub) => (
+                <li key={sub.itemId} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <ProductThumb name={sub.name} kind={sub.kind} size="xs" hideIfMissing />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-foreground">
+                        {sub.quantity}× {sub.name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {sub.kind}
+                        {sub.itemCondition ? `, ${sub.itemCondition}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="flex-none text-xs font-medium tabular-nums text-muted-foreground">
+                    {fmtMoney(sub.unitPrice)} each
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {!isPackage && (
+          <section className="space-y-2">
+            <h4 className="text-sm font-semibold text-foreground">Price history</h4>
+            {loading && !data ? (
+              <RowsLoading rows={2} />
+            ) : error ? (
+              <ErrorState message={error} onRetry={reload} />
+            ) : (
+              <div className="-mx-6">
+                <HistoryTable rows={data?.history ?? []} showName={false} />
+              </div>
+            )}
+          </section>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="secondary" onClick={() => onEdit(item)}>
+            {isPackage ? 'Edit package' : 'Edit product'}
+          </Button>
+          <Button onClick={onClose}>Close</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 function ProductModal({
   editing,
   onClose,
@@ -324,6 +477,13 @@ function ProductModal({
         <Field label="Description (optional)">
           <Input value={description} onChange={setDescription} placeholder="Key specs or included features" />
         </Field>
+
+        {editing && editing.kind === 'software' && (editing.features?.length ?? 0) > 0 && (
+          <p className="rounded-xl bg-surface px-3 py-2 text-xs text-muted-foreground">
+            Includes <b className="font-medium text-foreground">{editing.features!.length}</b> imported sheet
+            features (kept intact on save; updated via Check the sheet).
+          </p>
+        )}
 
         {errMsg && (
           <p role="alert" className="text-xs font-medium text-bad">
@@ -637,6 +797,7 @@ function DeleteModal({
 
 export default function CatalogPage() {
   const { data, loading, error, reload } = usePolling<Catalog>('/api/admin/catalog')
+  const [detailItem, setDetailItem] = useState<Item | null>(null)
   const [historyItem, setHistoryItem] = useState<Item | null>(null)
   const [preview, setPreview] = useState<ImportAnswer | null>(null)
   const [productModal, setProductModal] = useState<{ open: boolean; editing: Item | null }>({ open: false, editing: null })
@@ -686,6 +847,10 @@ export default function CatalogPage() {
 
   function itemActions(item: Item): RowAction[] {
     const actions: RowAction[] = [
+      {
+        label: item.features && item.features.length > 0 ? 'View features & details' : 'View details',
+        onSelect: () => setDetailItem(item),
+      },
       {
         label: item.kind === 'package' ? 'Edit package' : 'Edit product',
         onSelect: () => {
@@ -771,16 +936,38 @@ export default function CatalogPage() {
               <ul className="space-y-2.5 px-4 pb-4 md:hidden">
                 {shown.map((item) => {
                   const desc = customDescriptionOf(item)
+                  const featureCount = item.features?.length ?? 0
                   return (
-                    <li key={item.id} className="rounded-2xl bg-surface p-3.5">
+                    <li
+                      key={item.id}
+                      onClick={() => setDetailItem(item)}
+                      className="cursor-pointer rounded-2xl bg-surface p-3.5 transition-colors hover:bg-accent-soft/60"
+                    >
                       <div className="flex items-start gap-3">
                         <ProductThumb name={item.name} kind={item.kind} size="md" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">
-                            <p className="font-medium leading-snug text-foreground">{item.name}</p>
-                            <RowMenu label={`Actions for ${item.name}`} actions={itemActions(item)} />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setDetailItem(item)
+                              }}
+                              className="text-left font-medium leading-snug text-foreground hover:text-accent focus-visible:outline-none focus-visible:underline"
+                            >
+                              {item.name}
+                            </button>
+                            <div onClick={(e) => e.stopPropagation()}>
+                              <RowMenu label={`Actions for ${item.name}`} actions={itemActions(item)} />
+                            </div>
                           </div>
                           {desc && <p className="mt-1 text-xs text-muted-foreground line-clamp-2">{desc}</p>}
+                          {featureCount > 0 && (
+                            <span className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
+                              <ListChecks className="h-3 w-3" aria-hidden="true" />
+                              {featureCount} {featureCount === 1 ? 'feature' : 'features'}
+                            </span>
+                          )}
                           {item.kind === 'package' && item.packageItems && (
                             <PackageItemList items={item.packageItems} surfaceClass="bg-card" />
                           )}
@@ -817,17 +1004,37 @@ export default function CatalogPage() {
                   <tbody>
                     {shown.map((item) => {
                       const desc = customDescriptionOf(item)
+                      const featureCount = item.features?.length ?? 0
                       return (
-                        <tr key={item.id} className={tableCls.row}>
+                        <tr
+                          key={item.id}
+                          onClick={() => setDetailItem(item)}
+                          className={`${tableCls.row} cursor-pointer`}
+                        >
                           <td className="px-5 py-3.5 max-w-[380px]">
                             <div className="flex items-start gap-3.5">
                               <ProductThumb name={item.name} kind={item.kind} size="sm" />
                               <div className="min-w-0 flex-1">
-                                <div className="font-medium text-foreground">{item.name}</div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setDetailItem(item)
+                                  }}
+                                  className="text-left font-medium text-foreground hover:text-accent focus-visible:outline-none focus-visible:underline"
+                                >
+                                  {item.name}
+                                </button>
                                 {desc && (
                                   <div className="mt-0.5 text-xs text-faint line-clamp-2" title={desc}>
                                     {desc}
                                   </div>
+                                )}
+                                {featureCount > 0 && (
+                                  <span className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
+                                    <ListChecks className="h-3 w-3" aria-hidden="true" />
+                                    {featureCount} {featureCount === 1 ? 'feature' : 'features'} included
+                                  </span>
                                 )}
                                 {item.kind === 'package' && item.packageItems && (
                                   <PackageItemList items={item.packageItems} surfaceClass="bg-surface" />
@@ -846,7 +1053,7 @@ export default function CatalogPage() {
                           <td className="px-5 py-3.5 text-xs text-muted-foreground whitespace-nowrap">
                             {fmtColombo(item.updated_at)}
                           </td>
-                          <td className="px-3 py-3.5 text-right">
+                          <td className="px-3 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
                             <RowMenu label={`Actions for ${item.name}`} actions={itemActions(item)} />
                           </td>
                         </tr>
@@ -887,6 +1094,18 @@ export default function CatalogPage() {
           </Card>
         </div>
       </div>
+
+      {detailItem && (
+        <ItemDetailModal
+          item={detailItem}
+          onClose={() => setDetailItem(null)}
+          onEdit={(selected) => {
+            setDetailItem(null)
+            if (selected.kind === 'package') setPackageModal({ open: true, editing: selected })
+            else setProductModal({ open: true, editing: selected })
+          }}
+        />
+      )}
 
       <Modal open={historyItem !== null} onClose={() => setHistoryItem(null)} title={historyItem?.name ?? ''}>
         {historyItem && <ItemHistory item={historyItem} />}
@@ -950,6 +1169,11 @@ export default function CatalogPage() {
                   </li>
                 ))}
               </ul>
+            )}
+            {preview.changes.detailsChanged.length > 0 && (
+              <p className="text-muted-foreground">
+                Details or features updated: {preview.changes.detailsChanged.join(', ')}
+              </p>
             )}
             {preview.changes.notInSheet.length > 0 && (
               <p className="text-muted-foreground">

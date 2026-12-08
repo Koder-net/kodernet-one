@@ -1084,4 +1084,10 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS google_doc_hash TEXT
 ALTER TABLE quotations ADD COLUMN IF NOT EXISTS google_doc_hash TEXT
 `,
   },
+  {
+    id: "catalog-08-item-features",
+    sql: `
+ALTER TABLE catalog_items ADD COLUMN IF NOT EXISTS features JSONB NOT NULL DEFAULT '[]'::jsonb
+`,
+  },
 ];

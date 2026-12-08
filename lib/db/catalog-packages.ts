@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { toDbNumeric } from "../money.ts";
 import { formatPackageSummary, type NewPackageInput } from "../catalog/packages.ts";
+import { normalizeSoftwareFeatures, type SoftwareFeature } from "../catalog/price-import.ts";
 import { inTransaction, type QueryClient } from "./transaction.ts";
 
 export interface CatalogPackageItemRow {
@@ -20,6 +21,7 @@ export interface UnifiedCatalogRow {
   name: string;
   item_condition: "new" | "used" | null;
   description: string;
+  features?: SoftwareFeature[];
   price: string;
   updated_at: string;
   packageItems?: CatalogPackageItemRow[];
@@ -32,9 +34,9 @@ export type PackageMutationResult =
 /** Lists catalog items (`software`, `hardware`) together with custom `package` bundles. */
 export async function listCatalogWithPackages(client: QueryClient): Promise<UnifiedCatalogRow[]> {
   const baseRes = await client.query(
-    `SELECT id, code, kind, name, item_condition, description, price, updated_at
+    `SELECT id, code, kind, name, item_condition, description, features, price, updated_at
      FROM catalog_items
-     ORDER BY kind DESC, name`,
+     ORDER BY kind DESC, CASE WHEN kind = 'software' THEN price ELSE 0 END ASC, name`,
   );
   const pkgRes = await client.query(
     `SELECT id, code, name, description, price, updated_at
@@ -96,7 +98,12 @@ export async function listCatalogWithPackages(client: QueryClient): Promise<Unif
     };
   });
 
-  const baseItems = baseRes.rows as UnifiedCatalogRow[];
+  const baseItems: UnifiedCatalogRow[] = (
+    baseRes.rows as (Omit<UnifiedCatalogRow, "features"> & { features?: unknown })[]
+  ).map((row) => ({
+    ...row,
+    features: normalizeSoftwareFeatures(row.features),
+  }));
   return [...baseItems, ...packages];
 }
 

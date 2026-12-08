@@ -3,12 +3,40 @@
 
 import { parseRupees, type Cents } from "../money.ts";
 
-/** The only tabs that hold prices. The feature tabs are not imported. */
+/** The tabs that hold selling prices. */
 export const CATALOG_TABS = ["Software Packages", "Hardware"] as const;
 
+/** The five software package tabs that list Feature and What it includes rows. */
+export const FEATURE_TABS = ["Mobile", "Basic", "Pro Offline", "Pro Online", "Pro Max"] as const;
+
+/** All Google Sheet tabs read during a catalog import. */
+export const ALL_SHEET_TABS = [...CATALOG_TABS, ...FEATURE_TABS] as const;
+
 export type CatalogTab = (typeof CATALOG_TABS)[number];
+export type FeatureTab = (typeof FEATURE_TABS)[number];
+export type SheetTab = CatalogTab | FeatureTab;
 export type CatalogKind = "software" | "hardware";
 export type ItemCondition = "new" | "used";
+
+export type SoftwareFeature = {
+  feature: string;
+  includes: string;
+};
+
+export type FeatureTabData = {
+  tab: FeatureTab;
+  titleCode: string | null;
+  fallbackCode: string;
+  features: SoftwareFeature[];
+};
+
+export const FEATURE_TAB_TO_CODE: Readonly<Record<FeatureTab, string>> = {
+  Mobile: "kodernet-pos-mobile",
+  Basic: "kodernet-pos-basic",
+  "Pro Offline": "kodernet-pos-pro-offline",
+  "Pro Online": "kodernet-pos-pro-online",
+  "Pro Max": "kodernet-pos-pro-max",
+};
 
 export type SheetRow = {
   tab: CatalogTab;
@@ -27,10 +55,12 @@ export type CatalogItem = {
   /** Null for software. */
   condition: ItemCondition | null;
   description: string;
+  /** Ordered Feature / What it includes rows for software packages (empty for hardware). */
+  features: SoftwareFeature[];
 };
 
 /** rowNumber 0 means the issue is about the whole tab. */
-export type ImportIssue = { tab: CatalogTab; rowNumber: number; reason: string };
+export type ImportIssue = { tab: SheetTab; rowNumber: number; reason: string };
 
 export type ImportResult = { items: CatalogItem[]; issues: ImportIssue[] };
 
@@ -147,6 +177,104 @@ function toCode(name: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/** Normalizes persisted or parsed JSONB feature lists into clean `{ feature, includes }[]`. */
+export function normalizeSoftwareFeatures(raw: unknown): SoftwareFeature[] {
+  let value: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  const out: SoftwareFeature[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const rec = entry as Record<string, unknown>;
+    if (typeof rec.feature !== "string") continue;
+    const feature = rec.feature.trim().replace(/\r\n?/g, "\n");
+    if (feature === "") continue;
+    const includes = typeof rec.includes === "string" ? rec.includes.trim().replace(/\r\n?/g, "\n") : "";
+    out.push({ feature, includes });
+  }
+  return out;
+}
+
+/** Exact equality check for two feature lists (preserving order). */
+export function sameFeatures(a: readonly SoftwareFeature[], b: readonly SoftwareFeature[]): boolean {
+  return a.length === b.length && a.every((row, i) => row.feature === b[i].feature && row.includes === b[i].includes);
+}
+
+/**
+ * Parses one software feature tab (`Mobile`, `Basic`, `Pro Offline`, `Pro Online`, `Pro Max`).
+ * Supports an optional package title row before the `Feature` / `What it includes` header.
+ */
+export function parseFeatureTab(
+  tab: FeatureTab,
+  values: readonly (readonly string[])[],
+): { data: FeatureTabData; issues: ImportIssue[] } {
+  const fallbackCode = FEATURE_TAB_TO_CODE[tab];
+  if (values.length === 0) {
+    return {
+      data: { tab, titleCode: null, fallbackCode, features: [] },
+      issues: [{ tab, rowNumber: 0, reason: "the tab is missing or empty" }],
+    };
+  }
+
+  let headerIdx = -1;
+  let featureCol = -1;
+  let includesCol = -1;
+
+  for (let i = 0; i < values.length; i++) {
+    const normalized = values[i].map((cell) => cell.trim().toLowerCase());
+    const fCol = normalized.indexOf("feature");
+    if (fCol === -1) continue;
+    headerIdx = i;
+    featureCol = fCol;
+    includesCol = normalized.findIndex(
+      (h) => h === "what it includes" || h === "includes" || h === "included",
+    );
+    break;
+  }
+
+  if (headerIdx === -1) {
+    return {
+      data: { tab, titleCode: null, fallbackCode, features: [] },
+      issues: [{ tab, rowNumber: 1, reason: "missing column: Feature" }],
+    };
+  }
+
+  let titleCode: string | null = null;
+  for (let i = 0; i < headerIdx; i++) {
+    const firstNonEmpty = values[i].map((cell) => cell.trim()).find((cell) => cell !== "");
+    if (firstNonEmpty) {
+      const slug = toCode(firstNonEmpty);
+      if (slug !== "") titleCode = slug;
+      break;
+    }
+  }
+
+  const features: SoftwareFeature[] = [];
+  const issues: ImportIssue[] = [];
+  for (let i = headerIdx + 1; i < values.length; i++) {
+    const row = values[i];
+    const feature = (row[featureCol] ?? "").trim().replace(/\r\n?/g, "\n");
+    const includes = includesCol >= 0 ? (row[includesCol] ?? "").trim().replace(/\r\n?/g, "\n") : "";
+    if (feature === "" && includes === "") continue;
+    if (feature === "") {
+      issues.push({ tab, rowNumber: i + 1, reason: "the feature name is empty" });
+      continue;
+    }
+    features.push({ feature, includes });
+  }
+
+  return {
+    data: { tab, titleCode, fallbackCode, features },
+    issues,
+  };
+}
+
 function toItem(row: SheetRow): { ok: true; item: CatalogItem } | { ok: false; reason: string } {
   const layout = LAYOUTS[row.tab];
   const cell = (column: string): string => row.cells[column.toLowerCase()] ?? "";
@@ -178,12 +306,16 @@ function toItem(row: SheetRow): { ok: true; item: CatalogItem } | { ok: false; r
       priceCents: price.cents,
       condition,
       description: cell(layout.description).replace(/\r\n?/g, "\n"),
+      features: [],
     },
   };
 }
 
-/** Turns named rows into items. A row with a problem is reported and left out. */
-export function importRows(rows: readonly SheetRow[]): ImportResult {
+/** Turns named rows into items and attaches parsed software package features. */
+export function importRows(
+  rows: readonly SheetRow[],
+  featureTabs: readonly FeatureTabData[] = [],
+): ImportResult {
   const items: CatalogItem[] = [];
   const issues: ImportIssue[] = [];
   const seen = new Map<string, string>();
@@ -205,17 +337,47 @@ export function importRows(rows: readonly SheetRow[]): ImportResult {
     items.push(result.item);
   }
 
+  if (featureTabs.length > 0) {
+    const softwareByCode = new Map(
+      items.filter((item) => item.kind === "software").map((item) => [item.code, item]),
+    );
+    for (const ft of featureTabs) {
+      const target =
+        (ft.titleCode ? softwareByCode.get(ft.titleCode) : undefined) ??
+        softwareByCode.get(ft.fallbackCode);
+      if (target) {
+        target.features = [...ft.features];
+      }
+    }
+  }
+
   return { items, issues };
 }
 
 /**
- * Imports the price tabs from a workbook, given as tab name to rows of text.
- * Other tabs are ignored. Problems with a whole tab are listed first.
+ * Imports the price tabs and any provided software feature tabs from a workbook,
+ * given as tab name to rows of text. Problems with a whole tab are listed first.
  */
 export function importWorkbook(
   tabs: Readonly<Record<string, readonly (readonly string[])[]>>,
 ): ImportResult {
   const sheets = CATALOG_TABS.map((tab) => toSheetRows(tab, tabs[tab] ?? []));
-  const { items, issues } = importRows(sheets.flatMap((sheet) => sheet.rows));
-  return { items, issues: [...sheets.flatMap((sheet) => sheet.issues), ...issues] };
+  const parsedFeatures: FeatureTabData[] = [];
+  const featureIssues: ImportIssue[] = [];
+
+  for (const tab of FEATURE_TABS) {
+    if (!Object.prototype.hasOwnProperty.call(tabs, tab) || tabs[tab] === undefined) continue;
+    const parsed = parseFeatureTab(tab, tabs[tab]);
+    parsedFeatures.push(parsed.data);
+    featureIssues.push(...parsed.issues);
+  }
+
+  const { items, issues } = importRows(
+    sheets.flatMap((sheet) => sheet.rows),
+    parsedFeatures,
+  );
+  return {
+    items,
+    issues: [...sheets.flatMap((sheet) => sheet.issues), ...featureIssues, ...issues],
+  };
 }

@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
   const sheet = await fetchPriceRows(config.config, { fetch, now: new Date() })
   if (!sheet.ok) return fail(sheet.reason, 502)
 
-  const parsed = importRows(sheet.rows)
+  const parsed = importRows(sheet.rows, sheet.features)
   const issues = [...sheet.issues, ...parsed.issues]
   if (commit && parsed.items.length === 0) {
     return fail('The sheet gave no items, so nothing was imported. Run a dry run to see why.', 409)

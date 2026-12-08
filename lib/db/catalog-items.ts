@@ -27,9 +27,18 @@ export function createCatalogItem(
     const price = toDbNumeric(input.priceCents);
 
     await client.query(
-      `INSERT INTO catalog_items (id, code, kind, name, item_condition, description, price)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [id, input.code, input.kind, input.name, input.condition, input.description, price],
+      `INSERT INTO catalog_items (id, code, kind, name, item_condition, description, features, price)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        id,
+        input.code,
+        input.kind,
+        input.name,
+        input.condition,
+        input.description,
+        JSON.stringify(input.features ?? []),
+        price,
+      ],
     );
     await client.query(
       `INSERT INTO catalog_import_runs (id, items_seen, items_added, prices_changed, issues)
@@ -74,12 +83,21 @@ export function updateCatalogItem(
     const priceChanged = oldCents !== input.priceCents;
     const newPrice = toDbNumeric(input.priceCents);
 
-    await client.query(
-      `UPDATE catalog_items
-       SET code = $2, kind = $3, name = $4, item_condition = $5, description = $6, price = $7, updated_at = now()
-       WHERE id = $1`,
-      [id, input.code, input.kind, input.name, input.condition, input.description, newPrice],
-    );
+    if (input.features !== undefined) {
+      await client.query(
+        `UPDATE catalog_items
+         SET code = $2, kind = $3, name = $4, item_condition = $5, description = $6, features = $7, price = $8, updated_at = now()
+         WHERE id = $1`,
+        [id, input.code, input.kind, input.name, input.condition, input.description, JSON.stringify(input.features), newPrice],
+      );
+    } else {
+      await client.query(
+        `UPDATE catalog_items
+         SET code = $2, kind = $3, name = $4, item_condition = $5, description = $6, price = $7, updated_at = now()
+         WHERE id = $1`,
+        [id, input.code, input.kind, input.name, input.condition, input.description, newPrice],
+      );
+    }
 
     if (priceChanged) {
       const runId = randomUUID();

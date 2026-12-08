@@ -65,10 +65,15 @@ const VALUES = {
         ["Cash Drawer", "", "Brand New", "12,500.00"],
       ],
     },
+    { values: [["Kodernet POS Mobile", "Rs. 15,000"], ["Feature", "What it includes"], ["POS", "Cart"]] },
+    { values: [["Kodernet POS Basic", "Rs. 40,000"], ["Feature", "What it includes"], ["Dashboard", "Sales"]] },
+    { values: [["Kodernet POS Pro Offline", "Rs. 80,000"], ["Feature", "What it includes"], ["Repairs", "Jobs"]] },
+    { values: [["Kodernet POS Pro Online", "Rs. 92,500"], ["Feature", "What it includes"], ["Sync", "Cloud"]] },
+    { values: [["Kodernet POS Pro Max", "Rs. 125,000"], ["Feature", "What it includes"], ["Storefront", "Web"]] },
   ],
 };
 
-test("it returns SheetRow values for the two price tabs", async () => {
+test("it returns SheetRow values for the price tabs and features for the five package tabs", async () => {
   const google = fakeGoogle(json({ access_token: TOKEN }), json(VALUES));
 
   const result = await fetchPriceRows(config(), { fetch: google.fetch, now: NOW });
@@ -86,6 +91,38 @@ test("it returns SheetRow values for the two price tabs", async () => {
         tab: "Hardware",
         rowNumber: 3,
         cells: { "item name": "Cash Drawer", "item photo": "", condition: "Brand New", price: "12,500.00", notes: "" },
+      },
+    ],
+    features: [
+      {
+        tab: "Mobile",
+        titleCode: "kodernet-pos-mobile",
+        fallbackCode: "kodernet-pos-mobile",
+        features: [{ feature: "POS", includes: "Cart" }],
+      },
+      {
+        tab: "Basic",
+        titleCode: "kodernet-pos-basic",
+        fallbackCode: "kodernet-pos-basic",
+        features: [{ feature: "Dashboard", includes: "Sales" }],
+      },
+      {
+        tab: "Pro Offline",
+        titleCode: "kodernet-pos-pro-offline",
+        fallbackCode: "kodernet-pos-pro-offline",
+        features: [{ feature: "Repairs", includes: "Jobs" }],
+      },
+      {
+        tab: "Pro Online",
+        titleCode: "kodernet-pos-pro-online",
+        fallbackCode: "kodernet-pos-pro-online",
+        features: [{ feature: "Sync", includes: "Cloud" }],
+      },
+      {
+        tab: "Pro Max",
+        titleCode: "kodernet-pos-pro-max",
+        fallbackCode: "kodernet-pos-pro-max",
+        features: [{ feature: "Storefront", includes: "Web" }],
       },
     ],
   });
@@ -120,12 +157,30 @@ test("the token request is a JWT signed with the service account key", async () 
   const url = new URL(valuesCall.url);
   assert.equal(url.origin, "https://sheets.googleapis.com");
   assert.equal(url.pathname, "/v4/spreadsheets/sheet_ID-123/values:batchGet");
-  assert.deepEqual(url.searchParams.getAll("ranges"), ["'Software Packages'", "'Hardware'"]);
+  assert.deepEqual(url.searchParams.getAll("ranges"), [
+    "'Software Packages'",
+    "'Hardware'",
+    "'Mobile'",
+    "'Basic'",
+    "'Pro Offline'",
+    "'Pro Online'",
+    "'Pro Max'",
+  ]);
   assert.equal(new Headers(valuesCall.init.headers).get("authorization"), `Bearer ${TOKEN}`);
 });
 
 test("a missing column or tab is reported, not thrown", async () => {
-  const values = { valueRanges: [{ values: [["Package"], ["Kodernet POS Basic"]] }, {}] };
+  const values = {
+    valueRanges: [
+      { values: [["Package"], ["Kodernet POS Basic"]] },
+      {},
+      { values: [["Feature", "What it includes"], ["POS", "Cart"]] },
+      {},
+      { values: [["Feature", "What it includes"]] },
+      { values: [["Feature", "What it includes"]] },
+      { values: [["Feature", "What it includes"]] },
+    ],
+  };
   const google = fakeGoogle(json({ access_token: TOKEN }), json(values));
 
   const result = await fetchPriceRows(config(), { fetch: google.fetch, now: NOW });
@@ -135,6 +190,7 @@ test("a missing column or tab is reported, not thrown", async () => {
   assert.deepEqual(result.issues, [
     { tab: "Software Packages", rowNumber: 1, reason: "missing column: Price" },
     { tab: "Hardware", rowNumber: 0, reason: "the tab is missing or empty" },
+    { tab: "Basic", rowNumber: 0, reason: "the tab is missing or empty" },
   ]);
 });
 

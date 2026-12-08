@@ -1,7 +1,7 @@
 // Compares the items in the sheet with the items already stored. Pure module.
 
 import { fromDbNumeric, type Cents } from "../money.ts";
-import type { CatalogItem } from "./price-import.ts";
+import { normalizeSoftwareFeatures, sameFeatures, type CatalogItem } from "./price-import.ts";
 
 /** A `catalog_items` row, as the database returns it. */
 export type StoredItem = {
@@ -11,13 +11,14 @@ export type StoredItem = {
   name: string;
   item_condition: string | null;
   description: string;
+  features?: unknown;
   price: string;
 };
 
 export type ImportPlan = {
   added: CatalogItem[];
   priceChanges: { id: string; item: CatalogItem; oldCents: Cents }[];
-  /** Same price, but the name or another detail differs. */
+  /** Same price, but the name, features, or another detail differs. */
   detailChanges: { id: string; item: CatalogItem }[];
   unchanged: number;
   /** Stored codes that the sheet no longer has. They are kept, never deleted. */
@@ -41,7 +42,8 @@ export function planImport(items: readonly CatalogItem[], stored: readonly Store
       row.name !== item.name ||
       row.kind !== item.kind ||
       row.item_condition !== item.condition ||
-      row.description !== item.description
+      row.description !== item.description ||
+      !sameFeatures(normalizeSoftwareFeatures(row.features), item.features)
     ) {
       plan.detailChanges.push({ id: row.id, item });
     } else {

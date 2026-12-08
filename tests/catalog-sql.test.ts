@@ -10,9 +10,9 @@ const statements = sql
   .filter((statement) => statement !== "");
 
 test("every statement creates something only if it is missing", () => {
-  assert.equal(statements.length, 7);
+  assert.equal(statements.length, 8);
   for (const statement of statements) {
-    assert.match(statement, /^CREATE (TABLE|INDEX) IF NOT EXISTS /);
+    assert.match(statement, /^(CREATE (TABLE|INDEX) IF NOT EXISTS |ALTER TABLE \w+ ADD COLUMN IF NOT EXISTS )/);
   }
 });
 

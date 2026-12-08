@@ -2,7 +2,7 @@
 // Zero Next.js or database imports.
 import { asRecord, readAmount, readText, type Parsed } from "../input.ts";
 import type { Cents } from "../money.ts";
-import type { CatalogKind, ItemCondition } from "./price-import.ts";
+import type { CatalogKind, ItemCondition, SoftwareFeature } from "./price-import.ts";
 
 export interface CatalogItemInput {
   code: string;
@@ -11,6 +11,7 @@ export interface CatalogItemInput {
   condition: ItemCondition | null;
   description: string;
   priceCents: Cents;
+  features?: SoftwareFeature[];
 }
 
 export function itemCodeFromName(name: string, condition: ItemCondition | null): string {
@@ -28,6 +29,30 @@ function readOptionalDescription(value: unknown): Parsed<string> {
   const trimmed = value.trim();
   if (trimmed.length > 2000) return { ok: false, reason: "Description must be at most 2000 characters" };
   return { ok: true, value: trimmed };
+}
+
+function readOptionalFeatures(value: unknown, kind: CatalogKind): Parsed<SoftwareFeature[] | undefined> {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null) return { ok: true, value: [] };
+  if (kind !== "software") return { ok: true, value: [] };
+  if (!Array.isArray(value)) return { ok: false, reason: "Features must be a list" };
+  if (value.length > 100) return { ok: false, reason: "At most 100 features are allowed" };
+  const features: SoftwareFeature[] = [];
+  for (const [index, entry] of value.entries()) {
+    const row = asRecord(entry);
+    const feature = readText(row.feature, `Feature ${index + 1}`, 200);
+    if (!feature.ok) return feature;
+    const rawIncludes = row.includes === undefined || row.includes === null ? "" : row.includes;
+    if (typeof rawIncludes !== "string") {
+      return { ok: false, reason: `Includes on feature ${index + 1} must be text` };
+    }
+    const includes = rawIncludes.trim();
+    if (includes.length > 500) {
+      return { ok: false, reason: `Includes on feature ${index + 1} must be at most 500 characters` };
+    }
+    features.push({ feature: feature.value, includes });
+  }
+  return { ok: true, value: features };
 }
 
 /** Validates create/update input for a `software` or `hardware` catalog item. */
@@ -60,6 +85,9 @@ export function parseCatalogItemInput(body: unknown): Parsed<CatalogItemInput> {
   const description = readOptionalDescription(input.description);
   if (!description.ok) return description;
 
+  const features = readOptionalFeatures(input.features, kind);
+  if (!features.ok) return features;
+
   return {
     ok: true,
     value: {
@@ -69,6 +97,7 @@ export function parseCatalogItemInput(body: unknown): Parsed<CatalogItemInput> {
       condition,
       description: description.value,
       priceCents: price.value,
+      ...(features.value !== undefined ? { features: features.value } : {}),
     },
   };
 }
