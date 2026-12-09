@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import {
+  alternateLicenseKeyHash,
+  canonicalLicenseKey,
   DEFAULT_LICENSE_EDITION,
   generateLicenseKey,
   hashLicenseKey,
@@ -247,4 +249,98 @@ test("both new KN- hashed keys and legacy BAKE- keys activate and validate", asy
     assert.equal(valBody.valid, true);
     assert.equal(valBody.locked, false);
   }
+});
+
+test("canonicalLicenseKey and activate/validate accept KN keys chunked in 4-char groups by legacy POS UI", async () => {
+  const plainKey = "KN-ABCD-EFGH-JKLM-NPQR";
+  const mangledKey = "KNAB-CDEF-GHJK-LMNP-QR";
+  const canonicalHash = hashLicenseKey(plainKey);
+  const keyRef = storedKeyRef(canonicalHash);
+
+  assert.equal(canonicalLicenseKey(plainKey), plainKey);
+  assert.equal(alternateLicenseKeyHash(plainKey), null);
+  assert.equal(canonicalLicenseKey(mangledKey), plainKey);
+  assert.equal(canonicalLicenseKey("knabcdefghjklmnpqr"), plainKey);
+  assert.equal(alternateLicenseKeyHash(mangledKey), canonicalHash);
+  assert.equal(canonicalLicenseKey("BAKE1234567890123456"), "BAKE-1234-5678-9012-3456");
+
+  const { POST: activate } = await loadRoute("app/api/activate/route.ts");
+  const { POST: validate } = await loadRoute("app/api/validate/route.ts");
+
+  queries.length = 0;
+  mockHandler = (sqlText, values) => {
+    if (sqlText.includes("FROM licenses")) {
+      const matchesCanonical = values[0] === canonicalHash || values[1] === canonicalHash;
+      if (!matchesCanonical) return [];
+      return [
+        {
+          id: 77,
+          key: keyRef,
+          key_hash: canonicalHash,
+          type: "lifetime",
+          edition: "pro_offline",
+          is_active: true,
+          machine_id: null,
+          expires_at: null,
+        },
+      ];
+    }
+    return [];
+  };
+
+  const badRes = await activate(
+    await makeRequest("http://localhost/api/activate", {
+      method: "POST",
+      body: JSON.stringify({ key: "KNAB-CDEF-GHJK-LMNP-QQ", machine_id: "m-legacy-ui" }),
+    }),
+  );
+  assert.equal(badRes.status, 404);
+
+  const actRes = await activate(
+    await makeRequest("http://localhost/api/activate", {
+      method: "POST",
+      body: JSON.stringify({ key: mangledKey, machine_id: "m-legacy-ui" }),
+    }),
+  );
+  assert.equal(actRes.status, 200);
+  const actBody = (await actRes.json()) as { success: boolean; type: string };
+  assert.equal(actBody.success, true);
+
+  const instUpdate = queries.find((q) => q.sql.includes("UPDATE installations"));
+  assert.ok(instUpdate);
+  assert.equal(instUpdate.values[0], keyRef);
+  assert.equal(instUpdate.values[1], canonicalHash);
+
+  mockHandler = (sqlText, values) => {
+    if (sqlText.includes("FROM licenses")) {
+      const matchesCanonical = values[0] === canonicalHash || values[1] === canonicalHash;
+      if (!matchesCanonical) return [];
+      return [
+        {
+          id: 77,
+          key: keyRef,
+          key_hash: canonicalHash,
+          type: "lifetime",
+          edition: "pro_offline",
+          is_active: true,
+          machine_id: "m-legacy-ui",
+          expires_at: null,
+        },
+      ];
+    }
+    if (sqlText.includes("FROM installations")) {
+      return [{ is_locked: false, lock_reason: null }];
+    }
+    return [];
+  };
+
+  const valRes = await validate(
+    await makeRequest("http://localhost/api/validate", {
+      method: "POST",
+      body: JSON.stringify({ key: mangledKey, machine_id: "m-legacy-ui" }),
+    }),
+  );
+  assert.equal(valRes.status, 200);
+  const valBody = (await valRes.json()) as { valid: boolean };
+  assert.equal(valBody.valid, true);
 });

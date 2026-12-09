@@ -27,9 +27,36 @@ export function normalizeLicenseKey(key: string): string {
   return key.trim().toUpperCase()
 }
 
+/**
+ * Reconstruct the canonical dashed key (`KN-XXXX-XXXX-XXXX-XXXX` or `BAKE-XXXX-XXXX-XXXX-XXXX`)
+ * when an un-updated POS UI chunks a 2-char `KN-` key into 4-char groups (`KNXX-XXXX-XXXX-XXXX-XX`)
+ * or when hyphens are omitted.
+ */
+export function canonicalLicenseKey(key: string): string {
+  const normalized = normalizeLicenseKey(key)
+  const alnum = normalized.replace(/[^A-Z0-9]/g, '')
+  if (alnum.length === 18 && alnum.startsWith('KN')) {
+    return `KN-${alnum.slice(2, 6)}-${alnum.slice(6, 10)}-${alnum.slice(10, 14)}-${alnum.slice(14, 18)}`
+  }
+  if (alnum.length === 20 && alnum.startsWith('BAKE')) {
+    return `BAKE-${alnum.slice(4, 8)}-${alnum.slice(8, 12)}-${alnum.slice(12, 16)}-${alnum.slice(16, 20)}`
+  }
+  return normalized
+}
+
 /** Full SHA-256 hex digest of a normalized key (`KN-...` or legacy `BAKE-...`). */
 export function hashLicenseKey(key: string): string {
   return createHash('sha256').update(normalizeLicenseKey(key), 'utf-8').digest('hex')
+}
+
+/**
+ * SHA-256 hex digest of the canonical dashed form when it differs from `normalizeLicenseKey(key)`
+ * (e.g. `KNAB-CDEF-GHJK-LMNP-QR` -> `KN-ABCD-EFGH-JKLM-NPQR`), or `null` when identical.
+ */
+export function alternateLicenseKeyHash(key: string): string | null {
+  const normalized = normalizeLicenseKey(key)
+  const canonical = canonicalLicenseKey(normalized)
+  return canonical === normalized ? null : hashLicenseKey(canonical)
 }
 
 /** Short SHA-256 hex prefix for audit trails without exposing the plaintext key. */

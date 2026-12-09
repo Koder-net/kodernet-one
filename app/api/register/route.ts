@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
-import { hashLicenseKey, normalizeLicenseKey, storedKeyRef } from '@/lib/keygen.ts'
+import { canonicalLicenseKey, hashLicenseKey, storedKeyRef } from '@/lib/keygen.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
 
   const { country, city } = await getGeoLocation(ip)
 
-  const trimmedKey = typeof license_key === 'string' && license_key.trim() ? normalizeLicenseKey(license_key) : null
+  const trimmedKey = typeof license_key === 'string' && license_key.trim() ? canonicalLicenseKey(license_key) : null
   const keyHash = trimmedKey ? hashLicenseKey(trimmedKey) : null
   const keyRef = keyHash ? storedKeyRef(keyHash) : null
 

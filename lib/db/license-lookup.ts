@@ -1,6 +1,6 @@
 // Database helpers for hashed licence lookups and non-secret display/audit labels (L2).
 import { sql } from "../db.ts";
-import { hashLicenseKey, maskLicenseKey, normalizeLicenseKey } from "../keygen.ts";
+import { alternateLicenseKeyHash, hashLicenseKey, maskLicenseKey, normalizeLicenseKey } from "../keygen.ts";
 
 export type LicenseRecord = {
   id: number;
@@ -57,9 +57,13 @@ export async function findLicenseByBody(body: {
     const trimmed = body.key.trim();
     const normalized = normalizeLicenseKey(trimmed);
     const keyHash = hashLicenseKey(normalized);
+    const altKeyHash = alternateLicenseKeyHash(normalized);
     const rows = await sql<LicenseRecord>`
       SELECT * FROM licenses
-      WHERE key_hash = ${keyHash} OR key = ${trimmed} OR key = ${normalized}
+      WHERE key_hash = ${keyHash}
+         OR key_hash = ${altKeyHash}
+         OR key = ${trimmed}
+         OR key = ${normalized}
       LIMIT 1
     `;
     return { ok: true, license: rows[0] ?? null };

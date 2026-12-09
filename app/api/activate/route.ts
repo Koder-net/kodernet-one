@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { toScheduledCharges } from '@/lib/db/license-charges.ts'
-import { hashLicenseKey, normalizeLicenseKey, storedKeyRef } from '@/lib/keygen.ts'
+import {
+  alternateLicenseKeyHash,
+  canonicalLicenseKey,
+  hashLicenseKey,
+  normalizeLicenseKey,
+  storedKeyRef,
+} from '@/lib/keygen.ts'
 import { buildLicenceSummary } from '@/lib/licensing/issue.ts'
 
 const CORS = {
@@ -79,10 +85,14 @@ export async function POST(req: NextRequest) {
 
   const normalized = normalizeLicenseKey(key)
   const keyHash = hashLicenseKey(normalized)
+  const altKeyHash = alternateLicenseKeyHash(normalized)
+  const canonicalKey = canonicalLicenseKey(normalized)
 
   const rows = await sql`
     SELECT * FROM licenses
-    WHERE key_hash = ${keyHash} OR key = ${normalized}
+    WHERE key_hash = ${keyHash}
+       OR key_hash = ${altKeyHash}
+       OR key = ${normalized}
     LIMIT 1
   `
 
@@ -100,7 +110,7 @@ export async function POST(req: NextRequest) {
 
   // Reinstall on same machine — return existing expiry
   if (license.machine_id === machine_id) {
-    const extra = await buildAdditiveFields(license, machine_id, normalized, wantsExtended)
+    const extra = await buildAdditiveFields(license, machine_id, canonicalKey, wantsExtended)
     return NextResponse.json({
       success: true,
       message: 'Already activated on this machine',
@@ -115,7 +125,7 @@ export async function POST(req: NextRequest) {
   // different computer.
   if (legacy_machine_id && license.machine_id === legacy_machine_id) {
     await sql`UPDATE licenses SET machine_id = ${machine_id} WHERE key = ${license.key} AND machine_id = ${legacy_machine_id}`
-    const extra = await buildAdditiveFields(license, machine_id, normalized, wantsExtended)
+    const extra = await buildAdditiveFields(license, machine_id, canonicalKey, wantsExtended)
     return NextResponse.json({
       success: true,
       message: 'Already activated on this machine',
@@ -144,8 +154,8 @@ export async function POST(req: NextRequest) {
     WHERE key = ${license.key}
   `
 
-  const storedRef = storedKeyRef(keyHash)
-  const resolvedHash = (license.key_hash as string | null) ?? keyHash
+  const resolvedHash = (license.key_hash as string | null) ?? (altKeyHash ?? keyHash)
+  const storedRef = storedKeyRef(resolvedHash)
 
   // Link this machine's installation record to the license without persisting plaintext keys.
   await sql`
@@ -154,7 +164,7 @@ export async function POST(req: NextRequest) {
     WHERE machine_id = ${machine_id}
   `
 
-  const extra = await buildAdditiveFields(license, machine_id, normalized, wantsExtended)
+  const extra = await buildAdditiveFields(license, machine_id, canonicalKey, wantsExtended)
 
   return NextResponse.json({
     success: true,

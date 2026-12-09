@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sql } from '@/lib/db.ts'
 import { toScheduledCharges } from '@/lib/db/license-charges.ts'
-import { hashLicenseKey, normalizeLicenseKey } from '@/lib/keygen.ts'
+import { alternateLicenseKeyHash, canonicalLicenseKey, hashLicenseKey, normalizeLicenseKey } from '@/lib/keygen.ts'
 import { buildLicenceSummary } from '@/lib/licensing/issue.ts'
 import { serverAddressField } from '@/lib/licensing/server-address.ts'
 
@@ -29,10 +29,14 @@ export async function POST(req: NextRequest) {
 
   const normalized = normalizeLicenseKey(key)
   const keyHash = hashLicenseKey(normalized)
+  const altKeyHash = alternateLicenseKeyHash(normalized)
+  const canonicalKey = canonicalLicenseKey(normalized)
 
   const rows = await sql`
     SELECT * FROM licenses
-    WHERE key_hash = ${keyHash} OR key = ${normalized}
+    WHERE key_hash = ${keyHash}
+       OR key_hash = ${altKeyHash}
+       OR key = ${normalized}
     LIMIT 1
   `
 
@@ -85,7 +89,7 @@ export async function POST(req: NextRequest) {
               edition: license.edition,
             },
             machineId: machine_id,
-            plainKey: normalized,
+            plainKey: canonicalKey,
             charges: toScheduledCharges(chargeRows),
             installLocked: true,
             installLockReason: 'License expired',
@@ -139,7 +143,7 @@ export async function POST(req: NextRequest) {
       edition: license.edition,
     },
     machineId: machine_id,
-    plainKey: normalized,
+    plainKey: canonicalKey,
     charges: toScheduledCharges(chargeRows),
     installLocked: inst?.is_locked ?? false,
     installLockReason: inst?.lock_reason ?? null,
