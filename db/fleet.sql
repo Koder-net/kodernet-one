@@ -205,3 +205,31 @@ DO $$ BEGIN IF EXISTS (
       license_key = 'sha256:' || substr(encode(sha256(convert_to(upper(trim(license_key)), 'UTF8')), 'hex'), 1, 32)
   WHERE license_key IS NOT NULL AND license_key_hash IS NULL AND license_key NOT LIKE 'sha256:%';
 END IF; END $$;
+
+-- Mobile POS telemetry (F34). The Flutter app sends counts and totals only.
+CREATE TABLE IF NOT EXISTS mobile_devices (
+  device_id       TEXT PRIMARY KEY,
+  shop_name       TEXT,
+  platform        TEXT,
+  app_version     TEXT,
+  ip_address      VARCHAR(50),
+  sales_today     INT           NOT NULL DEFAULT 0,
+  revenue_today   NUMERIC(14,2) NOT NULL DEFAULT 0,
+  sales_total     INT           NOT NULL DEFAULT 0,
+  revenue_total   NUMERIC(14,2) NOT NULL DEFAULT 0,
+  product_count   INT           NOT NULL DEFAULT 0,
+  customer_count  INT           NOT NULL DEFAULT 0,
+  last_sent_at    TIMESTAMPTZ,
+  first_seen_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  last_seen_at    TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS mobile_daily_stats (
+  device_id   TEXT          NOT NULL,
+  date        DATE          NOT NULL,
+  sales_count INT           NOT NULL DEFAULT 0,
+  revenue     NUMERIC(14,2) NOT NULL DEFAULT 0,
+  updated_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (device_id, date)
+);

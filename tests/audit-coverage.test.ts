@@ -8,8 +8,11 @@ const routes = readdirSync(api, { recursive: true, encoding: "utf8" })
   .map((name) => name.replaceAll("\\", "/"))
   .filter((name) => name.endsWith("route.ts"));
 
-// The POS endpoints are not admin actions. Signing out changes no data.
+// The POS endpoints are not admin actions. Signing out changes no data. The
+// mobile heartbeat is the same kind of client call: the phone has no staff
+// actor, and it writes telemetry only (F34).
 const NOT_ADMIN_CHANGES = [
+  "mobile/heartbeat/route.ts",
   "activate/route.ts",
   "commands/ack/route.ts",
   "heartbeat/route.ts",

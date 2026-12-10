@@ -1085,6 +1085,41 @@ ALTER TABLE quotations ADD COLUMN IF NOT EXISTS google_doc_hash TEXT
 `,
   },
   {
+    id: "fleet-40-mobile-devices",
+    sql: `
+CREATE TABLE IF NOT EXISTS mobile_devices (
+  device_id       TEXT PRIMARY KEY,
+  shop_name       TEXT,
+  platform        TEXT,
+  app_version     TEXT,
+  ip_address      VARCHAR(50),
+  sales_today     INT           NOT NULL DEFAULT 0,
+  revenue_today   NUMERIC(14,2) NOT NULL DEFAULT 0,
+  sales_total     INT           NOT NULL DEFAULT 0,
+  revenue_total   NUMERIC(14,2) NOT NULL DEFAULT 0,
+  product_count   INT           NOT NULL DEFAULT 0,
+  customer_count  INT           NOT NULL DEFAULT 0,
+  last_sent_at    TIMESTAMPTZ,
+  first_seen_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  last_seen_at    TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+)
+`,
+  },
+  {
+    id: "fleet-41-mobile-daily-stats",
+    sql: `
+CREATE TABLE IF NOT EXISTS mobile_daily_stats (
+  device_id   TEXT          NOT NULL,
+  date        DATE          NOT NULL,
+  sales_count INT           NOT NULL DEFAULT 0,
+  revenue     NUMERIC(14,2) NOT NULL DEFAULT 0,
+  updated_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (device_id, date)
+)
+`,
+  },
+  {
     id: "catalog-08-item-features",
     sql: `
 ALTER TABLE catalog_items ADD COLUMN IF NOT EXISTS features JSONB NOT NULL DEFAULT '[]'::jsonb

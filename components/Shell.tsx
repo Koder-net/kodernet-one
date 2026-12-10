@@ -19,6 +19,7 @@ import {
   Package,
   Receipt,
   ScrollText,
+  Smartphone,
   Sun,
   TerminalSquare,
   Truck,
@@ -42,6 +43,7 @@ const NAV_GROUPS: { id: string; label: string; items: NavItem[] }[] = [
     items: [
       { href: '/', label: 'Dashboard', icon: LayoutDashboard },
       { href: '/installations', label: 'Installations', icon: Monitor },
+      { href: '/mobile-devices', label: 'Mobile devices', icon: Smartphone },
       { href: '/licenses', label: 'Licenses', icon: KeyRound },
       { href: '/logs', label: 'Live Logs', icon: ScrollText },
       { href: '/commands', label: 'Commands', icon: TerminalSquare },
