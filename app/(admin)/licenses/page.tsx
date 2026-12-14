@@ -826,13 +826,19 @@ export default function LicensesPage() {
         disabled: busy,
         onSelect: () => call('/api/keys/reactivate', { id: l.id }, `Reactivate ${l.key}?`),
       })
-    if (!l.machine_id && !l.activated_at)
-      list.push({
-        label: 'Delete key',
-        tone: 'bad',
-        disabled: busy,
-        onSelect: () => call('/api/keys/delete', { id: l.id }, `Permanently delete unused key ${l.key}?`),
-      })
+    list.push({
+      label: 'Delete key',
+      tone: 'bad',
+      disabled: busy,
+      onSelect: () =>
+        call(
+          '/api/keys/delete',
+          { id: l.id },
+          l.machine_id || l.activated_at
+            ? `Permanently delete ${l.key}?\n\nIt has been activated. The customer's POS will no longer recognise this key, and unpaid charges are deleted too. This cannot be undone.`
+            : `Permanently delete unused key ${l.key}?`,
+        ),
+    })
     return list
   }
 
