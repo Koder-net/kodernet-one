@@ -233,3 +233,6 @@ CREATE TABLE IF NOT EXISTS mobile_daily_stats (
   updated_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
   PRIMARY KEY (device_id, date)
 );
+
+-- fleet-30-licenses-key-plain: the full key, so the Licences page can show it (D36).
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS key_plain TEXT;

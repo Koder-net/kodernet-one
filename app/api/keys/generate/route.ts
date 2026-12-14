@@ -62,8 +62,8 @@ export async function POST(req: NextRequest) {
       const keyPreview = maskLicenseKey(key)
       try {
         const rows = await sql<{ id: number }>`
-          INSERT INTO licenses (key, key_hash, key_preview, type, edition, customer_name, notes)
-          VALUES (${keyRef}, ${keyHash}, ${keyPreview}, ${type}, ${edition}, ${customer_name ?? null}, ${notes ?? null})
+          INSERT INTO licenses (key, key_hash, key_preview, key_plain, type, edition, customer_name, notes)
+          VALUES (${keyRef}, ${keyHash}, ${keyPreview}, ${key}, ${type}, ${edition}, ${customer_name ?? null}, ${notes ?? null})
           RETURNING id
         `
         keys.push(key)

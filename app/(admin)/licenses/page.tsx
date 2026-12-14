@@ -451,9 +451,11 @@ function LicenseChargesModal({
 }
 
 function ChargeRemindersModal({
+  licenses,
   onClose,
   say,
 }: {
+  licenses: License[]
   onClose: () => void
   say: (msg: string) => void
 }) {
@@ -478,6 +480,7 @@ function ChargeRemindersModal({
     }[]
     logs: {
       id: string
+      licenseId: number
       keyPreview: string
       customerName: string | null
       amount: string
@@ -599,7 +602,7 @@ function ChargeRemindersModal({
                     <tr key={`${c.chargeId}:${c.stage}`} className="border-t border-border text-xs">
                       <td className="px-3 py-2">
                         <p className="font-medium text-foreground">{c.customerName || 'Unnamed'}</p>
-                        <p className="text-[11px] font-mono text-muted-foreground">{c.keyPreview}</p>
+                        <p className="text-[11px] font-mono text-muted-foreground">{licenses.find((x) => x.id === c.licenseId)?.key ?? c.keyPreview}</p>
                       </td>
                       <td className="px-3 py-2 capitalize">{c.stage.replace('_', ' ')}</td>
                       <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">{fmtDate(c.dueAt)}</td>
@@ -644,7 +647,7 @@ function ChargeRemindersModal({
                 <tbody>
                   {logs.map((l) => (
                     <tr key={l.id} className="border-t border-border text-xs">
-                      <td className="px-3 py-2 font-mono text-foreground">{l.keyPreview}</td>
+                      <td className="px-3 py-2 font-mono text-foreground">{licenses.find((x) => x.id === l.licenseId)?.key ?? l.keyPreview}</td>
                       <td className="px-3 py-2 capitalize">{l.stage.replace('_', ' ')}</td>
                       <td className="px-3 py-2 capitalize text-muted-foreground">{l.channel}</td>
                       <td className="px-3 py-2">
@@ -1108,7 +1111,7 @@ export default function LicensesPage() {
       )}
 
       {remindersOpen && (
-        <ChargeRemindersModal onClose={() => setRemindersOpen(false)} say={say} />
+        <ChargeRemindersModal licenses={licenses} onClose={() => setRemindersOpen(false)} say={say} />
       )}
 
       <Toast toast={toast} />

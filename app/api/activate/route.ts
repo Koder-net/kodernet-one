@@ -102,6 +102,13 @@ export async function POST(req: NextRequest) {
 
   const license = rows[0]
 
+  // D36: keys made before the full key was stored are filled in when their POS sends them.
+  if (license.key_plain === null && license.key_hash === hashLicenseKey(canonicalKey)) {
+    try {
+      await sql`UPDATE licenses SET key_plain = ${canonicalKey} WHERE id = ${license.id}`
+    } catch { /* display only: never fail the POS over it */ }
+  }
+
   if (!license.is_active) {
     return NextResponse.json({ error: 'This license key has been deactivated' }, { status: 403, headers: CORS })
   }

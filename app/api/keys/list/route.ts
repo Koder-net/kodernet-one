@@ -15,6 +15,7 @@ export async function GET(req: NextRequest) {
     id: number
     key: string
     key_preview: string | null
+    key_plain: string | null
     machine_id: string | null
     type: string
     edition: string
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
     nickname: string | null
     last_seen_at: string | null
   }>`
-    SELECT l.id, l.key, l.key_preview, l.machine_id, l.type, l.edition,
+    SELECT l.id, l.key, l.key_preview, l.key_plain, l.machine_id, l.type, l.edition,
            l.activated_at, l.expires_at, l.is_active,
            l.customer_name, l.customer_phone, l.customer_email, l.notes, l.created_at, l.installments_paid,
            i.hostname, i.nickname, i.last_seen_at
@@ -40,9 +41,10 @@ export async function GET(req: NextRequest) {
     ORDER BY l.created_at DESC
   `
 
-  const licenses = rows.map(({ key_preview, ...rest }) => ({
+  const licenses = rows.map(({ key_preview, key_plain, ...rest }) => ({
     ...rest,
-    key: displayKeyForLicense({ key: rest.key, key_preview }),
+    // Masked only for a key whose POS has not checked in since D36.
+    key: key_plain ?? displayKeyForLicense({ key: rest.key, key_preview }),
   }))
 
   return ok({ licenses })

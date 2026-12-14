@@ -1125,4 +1125,10 @@ CREATE TABLE IF NOT EXISTS mobile_daily_stats (
 ALTER TABLE catalog_items ADD COLUMN IF NOT EXISTS features JSONB NOT NULL DEFAULT '[]'::jsonb
 `,
   },
+  {
+    id: "fleet-30-licenses-key-plain",
+    sql: `
+ALTER TABLE licenses ADD COLUMN IF NOT EXISTS key_plain TEXT
+`,
+  },
 ];
