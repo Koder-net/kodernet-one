@@ -66,6 +66,8 @@ interface Installation {
   machine_id: string
   hostname: string | null
   nickname: string | null
+  contact_number: string | null
+  anydesk_id: string | null
   platform: string | null
   os_version: string | null
   arch: string | null
@@ -186,7 +188,7 @@ function InstallationDetail({ params }: PageProps) {
   const [msgBody, setMsgBody] = useState('')
   const [msgSeverity, setMsgSeverity] = useState('info')
   const [lockReason, setLockReason] = useState('')
-  const [nickname, setNickname] = useState<string | null>(null)
+  const [draft, setDraft] = useState<Partial<Record<'nickname' | 'contact_number' | 'anydesk_id', string>>>({})
   const [logLevel, setLogLevel] = useState<'all' | 'critical' | 'error' | 'warn' | 'info'>('all')
   const [extendOpen, setExtendOpen] = useState(false)
   const [extendDays, setExtendDays] = useState('7')
@@ -216,18 +218,18 @@ function InstallationDetail({ params }: PageProps) {
     }
   }
 
-  const saveNickname = async () => {
+  const saveDetails = async () => {
     setBusy(true)
     try {
       await adminFetch(`/api/admin/installations/${machineId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ nickname }),
+        body: JSON.stringify(draft),
       })
       reload()
-      setNickname(null)
-      say('Nickname saved')
+      setDraft({})
+      say('Details saved')
     } catch (e) {
-      say(e instanceof Error ? e.message : 'Could not save the nickname')
+      say(e instanceof Error ? e.message : 'Could not save the details')
     } finally {
       setBusy(false)
     }
@@ -353,20 +355,35 @@ function InstallationDetail({ params }: PageProps) {
               </dl>
 
               <form
-                className="flex items-end gap-2 border-t border-border pt-4"
+                className="border-t border-border pt-4"
                 onSubmit={(e) => {
                   e.preventDefault()
-                  void saveNickname()
+                  void saveDetails()
                 }}
               >
-                <Field label="Nickname" hint="Only admins see this label." className="flex-1">
+                <Field label="Nickname" hint="Only admins see this label.">
                   <Input
-                    value={nickname ?? inst.nickname ?? ''}
-                    onChange={setNickname}
+                    value={draft.nickname ?? inst.nickname ?? ''}
+                    onChange={(v) => setDraft((d) => ({ ...d, nickname: v }))}
                     placeholder="Colombo main shop"
                   />
                 </Field>
-                <Button type="submit" disabled={busy || nickname === null} variant="secondary" className="mb-5">
+                <Field label="Contact number">
+                  <Input
+                    type="tel"
+                    value={draft.contact_number ?? inst.contact_number ?? ''}
+                    onChange={(v) => setDraft((d) => ({ ...d, contact_number: v }))}
+                    placeholder="077 123 4567"
+                  />
+                </Field>
+                <Field label="AnyDesk ID">
+                  <Input
+                    value={draft.anydesk_id ?? inst.anydesk_id ?? ''}
+                    onChange={(v) => setDraft((d) => ({ ...d, anydesk_id: v }))}
+                    placeholder="123 456 789"
+                  />
+                </Field>
+                <Button type="submit" disabled={busy || Object.keys(draft).length === 0} variant="secondary">
                   Save
                 </Button>
               </form>

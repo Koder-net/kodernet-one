@@ -45,3 +45,6 @@ service_account*.json
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# graphify output
+graphify-out/

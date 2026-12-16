@@ -24,6 +24,8 @@ interface Installation {
   machine_id: string
   hostname: string | null
   nickname: string | null
+  contact_number: string | null
+  anydesk_id: string | null
   platform: string | null
   os_version: string | null
   arch: string | null
@@ -87,7 +89,7 @@ export default function InstallationsPage() {
       const q = search.toLowerCase()
       const matchesSearch =
         !q ||
-        [i.hostname, i.nickname, i.machine_id, i.customer_name, i.license_key, i.city, i.country].some((f) =>
+        [i.hostname, i.nickname, i.machine_id, i.customer_name, i.contact_number, i.anydesk_id, i.license_key, i.city, i.country].some((f) =>
           f?.toLowerCase().includes(q),
         )
 
@@ -118,7 +120,7 @@ export default function InstallationsPage() {
         <SearchInput
           value={search}
           onChange={setSearch}
-          placeholder="Search host, customer, key, city"
+          placeholder="Search host, customer, phone, key, city"
           className="w-full sm:w-80"
         />
         <Segmented
@@ -179,6 +181,8 @@ export default function InstallationsPage() {
                     </td>
                     <td className="px-5 py-3.5 text-foreground text-xs">
                       {i.customer_name ?? <span className="text-faint">-</span>}
+                      {i.contact_number && <div className="text-muted-foreground">{i.contact_number}</div>}
+                      {i.anydesk_id && <div className="text-faint">AnyDesk {i.anydesk_id}</div>}
                     </td>
                     <td className="px-5 py-3.5 text-xs">
                       {i.license_key ? (

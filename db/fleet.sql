@@ -236,3 +236,9 @@ CREATE TABLE IF NOT EXISTS mobile_daily_stats (
 
 -- fleet-30-licenses-key-plain: the full key, so the Licences page can show it (D36).
 ALTER TABLE licenses ADD COLUMN IF NOT EXISTS key_plain TEXT;
+
+-- fleet-42-installations-contact-number: the customer's phone number, to reach them about this device.
+ALTER TABLE installations ADD COLUMN IF NOT EXISTS contact_number VARCHAR(30);
+
+-- fleet-43-installations-anydesk-id: to connect to this device for remote support.
+ALTER TABLE installations ADD COLUMN IF NOT EXISTS anydesk_id VARCHAR(50);

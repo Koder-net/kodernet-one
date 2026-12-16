@@ -16,16 +16,18 @@ export async function GET(req: NextRequest) {
     revenue_total: string | null
     license_key: string | null
     license_key_preview: string | null
+    license_key_plain: string | null
     [key: string]: unknown
   }>`
     SELECT
-      i.id, i.machine_id, i.hostname, i.nickname, i.cpu_model, i.platform,
+      i.id, i.machine_id, i.hostname, i.nickname, i.contact_number, i.anydesk_id, i.cpu_model, i.platform,
       i.os_version, i.arch, i.app_version, i.ip_address, i.country, i.city,
       i.trial_started_at, i.last_seen_at, i.license_key, i.created_at,
       i.is_locked, i.lock_reason,
       i.total_ram_gb::float AS total_ram_gb,
       (i.last_seen_at > NOW() - INTERVAL '10 minutes') AS is_online,
       l.key_preview AS license_key_preview,
+      l.key_plain   AS license_key_plain,
       l.type        AS license_type,
       l.edition     AS license_edition,
       l.is_active   AS license_active,
@@ -51,10 +53,10 @@ export async function GET(req: NextRequest) {
     ORDER BY i.last_seen_at DESC
   `
 
-  const installations = rows.map(({ license_key_preview, ...row }) => ({
+  const installations = rows.map(({ license_key_preview, license_key_plain, ...row }) => ({
     ...row,
     license_key: row.license_key
-      ? displayKeyForLicense({ key: row.license_key, key_preview: license_key_preview })
+      ? (license_key_plain ?? displayKeyForLicense({ key: row.license_key, key_preview: license_key_preview }))
       : null,
     revenue_today: normalizeDbMoneyOrNull(row.revenue_today),
     revenue_total: normalizeDbMoneyOrNull(row.revenue_total),

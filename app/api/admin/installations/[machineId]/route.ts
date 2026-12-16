@@ -5,6 +5,7 @@ import { logAdminAction } from '@/lib/audit.ts'
 import { displayKeyForLicense } from '@/lib/db/license-lookup.ts'
 import { normalizeDbMoney, normalizeDbMoneyOrNull } from '@/lib/format.ts'
 import { clientIp } from '@/lib/http.ts'
+import { readInstallationEdit } from '@/lib/installation.ts'
 
 type Ctx = { params: Promise<{ machineId: string }> }
 
@@ -20,16 +21,18 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   const [rawInstallation] = await sql<{
     license_key: string | null
     license_key_preview: string | null
+    license_key_plain: string | null
     [key: string]: unknown
   }>`
     SELECT
-      i.id, i.machine_id, i.hostname, i.nickname, i.cpu_model, i.platform,
+      i.id, i.machine_id, i.hostname, i.nickname, i.contact_number, i.anydesk_id, i.cpu_model, i.platform,
       i.os_version, i.arch, i.app_version, i.ip_address, i.country, i.city,
       i.trial_started_at, i.last_seen_at, i.license_key, i.created_at,
       i.is_locked, i.lock_reason,
       i.total_ram_gb::float AS total_ram_gb,
       (i.last_seen_at > NOW() - INTERVAL '10 minutes') AS is_online,
       l.key_preview AS license_key_preview,
+      l.key_plain   AS license_key_plain,
       l.type        AS license_type,
       l.edition     AS license_edition,
       l.is_active   AS license_active,
@@ -50,11 +53,11 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     return NextResponse.json({ error: 'Installation not found' }, { status: 404 })
   }
 
-  const { license_key_preview, ...restInst } = rawInstallation
+  const { license_key_preview, license_key_plain, ...restInst } = rawInstallation
   const installation = {
     ...restInst,
     license_key: restInst.license_key
-      ? displayKeyForLicense({ key: restInst.license_key, key_preview: license_key_preview })
+      ? (license_key_plain ?? displayKeyForLicense({ key: restInst.license_key, key_preview: license_key_preview }))
       : null,
   }
 
@@ -134,7 +137,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   })
 }
 
-/** Update admin-owned fields on an installation (currently: nickname). */
+/** Update admin-owned fields on an installation. */
 export async function PATCH(req: NextRequest, ctx: Ctx) {
   const actor = await getActor(req)
   if (!actor) {
@@ -143,17 +146,28 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
 
   const { machineId } = await ctx.params
 
-  let body: { nickname?: string }
+  let body: unknown
   try {
     body = await req.json()
   } catch {
     return NextResponse.json({ error: 'Invalid body' }, { status: 400 })
   }
 
-  const nickname = body.nickname?.trim() || null
+  const edit = readInstallationEdit(body)
+  if (!edit.ok) {
+    return NextResponse.json({ error: edit.reason }, { status: 400 })
+  }
+  const { nickname, contact_number, anydesk_id } = edit.value
 
-  await sql`UPDATE installations SET nickname = ${nickname} WHERE machine_id = ${machineId}`
-  await logAdminAction(actor.id, 'installation_rename', machineId, { nickname }, clientIp(req.headers))
+  await sql`
+    UPDATE installations SET
+      nickname       = CASE WHEN ${nickname !== undefined} THEN ${nickname ?? null} ELSE nickname END,
+      contact_number = CASE WHEN ${contact_number !== undefined} THEN ${contact_number ?? null} ELSE contact_number END,
+      anydesk_id     = CASE WHEN ${anydesk_id !== undefined} THEN ${anydesk_id ?? null} ELSE anydesk_id END
+    WHERE machine_id = ${machineId}
+  `
+  // Field names only: a phone number is personal data (5.8).
+  await logAdminAction(actor.id, 'installation_update', machineId, { fields: Object.keys(edit.value) }, clientIp(req.headers))
 
   return NextResponse.json({ success: true })
 }

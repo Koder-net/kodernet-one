@@ -1131,4 +1131,16 @@ ALTER TABLE catalog_items ADD COLUMN IF NOT EXISTS features JSONB NOT NULL DEFAU
 ALTER TABLE licenses ADD COLUMN IF NOT EXISTS key_plain TEXT
 `,
   },
+  {
+    id: "fleet-42-installations-contact-number",
+    sql: `
+ALTER TABLE installations ADD COLUMN IF NOT EXISTS contact_number VARCHAR(30)
+`,
+  },
+  {
+    id: "fleet-43-installations-anydesk-id",
+    sql: `
+ALTER TABLE installations ADD COLUMN IF NOT EXISTS anydesk_id VARCHAR(50)
+`,
+  },
 ];
