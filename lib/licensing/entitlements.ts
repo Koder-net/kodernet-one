@@ -1,22 +1,36 @@
 // Pure edition entitlement map aligned with the five Google Sheet feature tabs (L5; Section 2.1, D17, D24).
 import type { LicenseEdition } from "../keygen.ts";
 
+// Feature names are what the desktop POS maps its pages, reports and Settings sections to
+// (`ROUTE_FEATURE` in kodernet-pos2.0-techshop src/renderer/src/permissions.js). Keep both in step.
+// Basic = the Manager role's pages (owner, 2026-12-17).
 export const BASIC_FEATURES = [
   "dashboard",
   "billing",
+  "cashier_sessions",
   "sales_history",
   "returns",
+  "reports_profit_loss",
+  "reports_product_sell",
+  "session_reports",
   "products",
   "categories",
+  "suppliers",
+  "notifications",
+  "employees",
+  "settings_business",
+  "settings_receipt",
+  "print_setup",
+  "settings_customer_display",
+  "settings_system",
 ] as const;
 
+// Pro Offline = everything except Website Management, Cloud Sync and WhatsApp.
 export const PRO_OFFLINE_ONLY_FEATURES = [
-  "cashier_sessions",
   "draft_sales",
   "quotations",
   "customer_accounts",
   "wholesale_loyalty",
-  "suppliers",
   "purchase_orders",
   "inventory",
   "serial_imei",
@@ -30,7 +44,9 @@ export const PRO_OFFLINE_ONLY_FEATURES = [
   "finance",
   "hr",
   "admin",
-  "print_setup",
+  "vouchers",
+  "restaurant",
+  "settings_more",
   "reports_sales",
   "reports_stock",
   "reports_profit_finance",
@@ -38,6 +54,7 @@ export const PRO_OFFLINE_ONLY_FEATURES = [
   "reports_register",
 ] as const;
 
+// Pro Online = everything except Website Management.
 export const PRO_ONLINE_ONLY_FEATURES = [
   "offline_first_sync",
   "cloud_sync",
@@ -45,13 +62,13 @@ export const PRO_ONLINE_ONLY_FEATURES = [
   "connection_tools",
   "cloud_media",
   "whatsapp_integrated",
-] as const;
-
-export const PRO_MAX_ONLY_FEATURES = [
   "whatsapp_documents",
   "repair_updates",
   "delivery_messages",
   "merchant_alerts",
+] as const;
+
+export const PRO_MAX_ONLY_FEATURES = [
   "ecom_website",
   "ecom_catalogue",
   "ecom_promotions",
@@ -98,6 +115,9 @@ export function normalizeEdition(value: unknown): LicenseEdition {
 
 export function normalizePlan(value: unknown): "lifetime" | "1year" | "6month" {
   if (value === "1year" || value === "6month" || value === "lifetime") return value;
+  // Signed tokens keep the three plans that installed POS builds accept; the
+  // free year expires like a paid one (`expires_at`), the answer's `type` says which.
+  if (value === "1year_free") return "1year";
   return "lifetime";
 }
 

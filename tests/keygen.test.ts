@@ -82,12 +82,12 @@ test("keys/generate stores only hash + masked preview, hides 6month for new sale
 
   const insertQuery = queries.find((q) => q.sql.includes("INSERT INTO licenses"));
   assert.ok(insertQuery);
-  assert.ok(!insertQuery.values.includes(plainKey), "plaintext key must never be stored in DB");
   assert.equal(insertQuery.values[0], storedKeyRef(hashLicenseKey(plainKey)));
   assert.equal(insertQuery.values[1], hashLicenseKey(plainKey));
   assert.equal(insertQuery.values[2], maskLicenseKey(plainKey));
-  assert.equal(insertQuery.values[3], "1year");
-  assert.equal(insertQuery.values[4], "pro_online");
+  assert.equal(insertQuery.values[3], plainKey, "full key kept in key_plain for the Licences page (D36)");
+  assert.equal(insertQuery.values[4], "1year");
+  assert.equal(insertQuery.values[5], "pro_online");
 
   const auditQuery = queries.find((q) => q.sql.includes("INSERT INTO admin_audit"));
   assert.ok(auditQuery);

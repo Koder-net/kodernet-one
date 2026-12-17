@@ -25,6 +25,7 @@ const PLAN_TOTAL: Record<string, number> = { '6month': 6, '1year': 12 }
 function computeExpiresAt(type: string): Date | null {
   // Installment plans: first 30-day window starts at activation
   if (type === '6month' || type === '1year') return new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+  if (type === '1year_free') return new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
   return null // lifetime: never expires
 }
 

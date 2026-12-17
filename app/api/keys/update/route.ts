@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   if (!existing) return fail('License not found', 404)
 
   if (body.type !== undefined) {
-    const allowed = existing.type === '6month' ? ['lifetime', '1year', '6month'] : [...NEW_LICENSE_TYPES]
+    const allowed = existing.type === '6month' ? [...NEW_LICENSE_TYPES, '6month'] : [...NEW_LICENSE_TYPES]
     if (!allowed.includes(body.type)) {
       return fail(`type must be one of: ${allowed.join(', ')}`)
     }
@@ -84,6 +84,9 @@ export async function POST(req: NextRequest) {
   if (type !== existing.type) {
     if (type === 'lifetime') {
       expires_at = null
+    } else if (type === '1year_free' && existing.activated_at) {
+      // The free year runs from activation, not from the edit.
+      expires_at = new Date(new Date(existing.activated_at).getTime() + 365 * 24 * 60 * 60 * 1000).toISOString()
     } else if (existing.activated_at) {
       expires_at = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
     }

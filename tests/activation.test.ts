@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hashLicenseKey, storedKeyRef } from "../lib/keygen.ts";
-import { featuresForEdition, normalizeEdition } from "../lib/licensing/entitlements.ts";
+import { featuresForEdition, normalizeEdition, normalizePlan } from "../lib/licensing/entitlements.ts";
 import { buildLicenceSummary, issueOfflineUnlockToken } from "../lib/licensing/issue.ts";
 import { generateEd25519Keypair, verifyLicenceToken } from "../lib/licensing/token.ts";
 import { installL2Hooks, loadRoute, makeRequest } from "./l2-harness.mjs";
@@ -26,20 +26,28 @@ test("edition entitlements match Basic, Pro Offline, Pro Online, and Pro Max fea
   const proOnline = featuresForEdition("pro_online");
   const proMax = featuresForEdition("pro_max");
 
-  assert.equal(basic.length, 6);
-  assert.ok(basic.includes("billing"));
+  assert.equal(basic.length, 18);
+  for (const f of ["billing", "cashier_sessions", "suppliers", "employees", "reports_profit_loss", "settings_system"]) {
+    assert.ok(basic.includes(f), f);
+  }
+  assert.ok(!basic.includes("inventory"));
   assert.ok(!basic.includes("cloud_sync"));
 
   assert.ok(proOffline.includes("repairs"));
+  assert.ok(basic.every((f) => proOffline.includes(f)));
   assert.ok(!proOffline.includes("whatsapp_integrated"));
+  assert.ok(!proOffline.includes("cloud_sync"));
+  assert.ok(!proOffline.includes("ecom_website"));
 
   assert.ok(proOnline.includes("cloud_sync"));
   assert.ok(proOnline.includes("whatsapp_integrated"));
+  assert.ok(proOnline.includes("whatsapp_documents"));
   assert.ok(!proOnline.includes("ecom_website"));
 
   assert.ok(proMax.includes("ecom_website"));
   assert.ok(proMax.includes("whatsapp_documents"));
   assert.equal(normalizeEdition("unknown-legacy"), "pro_offline");
+  assert.equal(normalizePlan("1year_free"), "1year");
 });
 
 test("buildLicenceSummary combines L3 overdue lock with signed Ed25519 token and D14 capabilities", () => {

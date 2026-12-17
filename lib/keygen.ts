@@ -8,8 +8,9 @@ export type LicenseEdition = (typeof LICENSE_EDITIONS)[number]
 export const DEFAULT_LICENSE_EDITION: LicenseEdition = 'pro_offline'
 
 // Retire 6month for new sales (D7); 6month stays readable only for legacy keys (D24).
-export const NEW_LICENSE_TYPES = ['lifetime', '1year'] as const
-export const ALL_LICENSE_TYPES = ['lifetime', '1year', '6month'] as const
+// `1year_free`: promotion, free for a year from activation; then switch it to `1year` or `lifetime`.
+export const NEW_LICENSE_TYPES = ['lifetime', '1year', '1year_free'] as const
+export const ALL_LICENSE_TYPES = ['lifetime', '1year', '1year_free', '6month'] as const
 
 function segment(): string {
   const bytes = randomBytes(4)

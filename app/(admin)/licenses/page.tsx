@@ -989,6 +989,7 @@ export default function LicensesPage() {
               <Select value={genType} onChange={setGenType}>
                 <option value="lifetime">Lifetime (one-time)</option>
                 <option value="1year">1-Year Plan (12 instalments)</option>
+                <option value="1year_free">1-Year Free (then monthly or one-time)</option>
               </Select>
             </Field>
             <Field label="Count">
@@ -1066,7 +1067,9 @@ export default function LicensesPage() {
                 <span className="text-warn">
                   {editType === 'lifetime'
                     ? 'Changing to Lifetime clears the expiry date.'
-                    : 'Changing plan resets the expiry to 30 days from now, if already activated.'}
+                    : editType === '1year_free'
+                      ? 'The free year runs from the activation date.'
+                      : 'Changing plan resets the expiry to 30 days from now, if already activated.'}
                 </span>
               ) : undefined
             }
@@ -1074,6 +1077,7 @@ export default function LicensesPage() {
             <Select value={editType} onChange={setEditType}>
               <option value="lifetime">Lifetime</option>
               <option value="1year">1-Year Plan</option>
+              <option value="1year_free">1-Year Free</option>
               {editing?.type === '6month' && <option value="6month">6-Month Plan (legacy)</option>}
             </Select>
           </Field>

@@ -175,12 +175,14 @@ export const PLAN_TOTAL: Record<string, number> = { '6month': 6, '1year': 12 }
 export const TYPE_LABEL: Record<string, string> = {
   lifetime: 'Lifetime',
   '1year': '1-Year Plan',
+  '1year_free': '1-Year Free',
   '6month': '6-Month Plan',
 }
 
 export const TYPE_STYLE: Record<string, string> = {
   lifetime: 'text-violet bg-violet/12 ring-1 ring-violet/25',
   '1year': 'text-info bg-info/12 ring-1 ring-info/25',
+  '1year_free': 'text-ok bg-ok/12 ring-1 ring-ok/25',
   '6month': 'text-sky bg-sky/12 ring-1 ring-sky/25',
 }
 
