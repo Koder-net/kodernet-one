@@ -44,6 +44,7 @@ export const config = {
     '/invoices/:path*',
     '/expenses/:path*',
     '/accounts/:path*',
+    '/whatsapp-agent/:path*',
     '/staff/:path*',
   ],
 }

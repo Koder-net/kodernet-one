@@ -16,7 +16,7 @@ import {
 
 // Fixed here, so a bad key file cannot send a signed request somewhere else.
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets";
+export const SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets";
 const SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
 const TIMEOUT_MS = 15_000;
 
@@ -113,7 +113,7 @@ export async function request(
   }
 }
 
-async function accessToken(config: SheetsConfig, deps: SheetsDeps): Promise<{ ok: true; token: string } | Failure> {
+export async function accessToken(config: SheetsConfig, deps: SheetsDeps): Promise<{ ok: true; token: string } | Failure> {
   const answer = await request(deps, TOKEN_URL, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },

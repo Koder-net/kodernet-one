@@ -20,7 +20,7 @@ function copyOf(prefix: string): string[] {
   return statements(readFileSync(new URL(`../db/${prefix}.sql`, import.meta.url), "utf8"));
 }
 
-for (const prefix of ["fleet", "catalog", "staff", "hardware", "sales", "finance"]) {
+for (const prefix of ["fleet", "catalog", "staff", "hardware", "sales", "finance", "whatsapp"]) {
   test(`the ${prefix} migrations match db/${prefix}.sql, statement for statement`, () => {
     const listed = MIGRATIONS.filter((m) => m.id.startsWith(`${prefix}-`)).flatMap((m) => statements(m.sql));
 
@@ -31,7 +31,15 @@ for (const prefix of ["fleet", "catalog", "staff", "hardware", "sales", "finance
 test("every db/*.sql file has migrations", () => {
   const files = readdirSync(new URL("../db/", import.meta.url)).filter((name) => name.endsWith(".sql"));
 
-  assert.deepEqual(files.sort(), ["catalog.sql", "finance.sql", "fleet.sql", "hardware.sql", "sales.sql", "staff.sql"]);
+  assert.deepEqual(files.sort(), [
+    "catalog.sql",
+    "finance.sql",
+    "fleet.sql",
+    "hardware.sql",
+    "sales.sql",
+    "staff.sql",
+    "whatsapp.sql",
+  ]);
 });
 
 test("each migration has a unique id and exactly one statement", () => {
@@ -46,7 +54,7 @@ test("every migration is safe to run again and removes nothing", () => {
     const [statement] = statements(sql);
     assert.match(
       statement,
-      /^(CREATE (TABLE|INDEX) IF NOT EXISTS |ALTER TABLE \w+ ADD COLUMN IF NOT EXISTS |DO \$\$ BEGIN IF EXISTS )/,
+      /^(CREATE (SCHEMA|TABLE|INDEX|UNIQUE INDEX) IF NOT EXISTS |ALTER TABLE \w+ ADD COLUMN IF NOT EXISTS |DO \$\$ BEGIN IF EXISTS )/,
       id,
     );
     assert.doesNotMatch(statement, /\b(DROP|TRUNCATE|DELETE|RENAME)\b/i, id);
